@@ -1,0 +1,80 @@
+name: EasyEconomy
+version: '${project.version}'
+main: net.sakurain.mc.easyeconomy.EasyEconomy
+description: A high-performance virtual currency economy plugin for PaperMC 26.1.2 & 26.2 (Purpur compatible)
+author: Yuyang.Wang
+api-version: '26.1.2'
+load: POSTWORLD
+
+commands:
+  shop:
+    description: Open the EasyEconomy main menu
+    usage: /shop [history|reload|mailbox|add|show]
+    aliases: [shop]
+    permission: easyeconomy.command.shop
+    permission-message: "<red>You don't have permission to use this command."
+  balance:
+    description: Check your balance
+    usage: /balance [player]
+    aliases: [bal, money]
+    permission: easyeconomy.balance
+    permission-message: "<red>You don't have permission to use this command."
+  pay:
+    description: Pay another player
+    usage: /pay <player> <amount>
+    aliases: [pay]
+    permission: easyeconomy.pay
+    permission-message: "<red>You don't have permission to use this command."
+  trade:
+    description: Trade with another player
+    usage: /trade <player|accept|deny>
+    aliases: [trade]
+    permission: easyeconomy.trade
+    permission-message: "<red>You don't have permission to use this command."
+  balancetop:
+    description: View balance top
+    usage: /balancetop [limit]
+    aliases: [baltop, moneytop]
+    permission: easyeconomy.balancetop
+    permission-message: "<red>You don't have permission to use this command."
+
+permissions:
+  easyeconomy.command.shop:
+    description: Open the shop menu
+    default: true
+  easyeconomy.command.add:
+    description: List items on the player market
+    default: true
+  easyeconomy.command.history:
+    description: View recent trade history
+    default: true
+  easyeconomy.command.mailbox:
+    description: Open the trade mailbox
+    default: true
+  easyeconomy.command.reload:
+    description: Reload plugin configuration
+    default: op
+  easyeconomy.command.show:
+    description: View currency information
+    default: true
+  easyeconomy.balance:
+    description: Check your balance
+    default: true
+  easyeconomy.balance.others:
+    description: Check other players' balance
+    default: op
+  easyeconomy.pay:
+    description: Pay another player
+    default: true
+  easyeconomy.trade:
+    description: Trade with another player
+    default: true
+  easyeconomy.balancetop:
+    description: View balance top
+    default: true
+  easyeconomy.admin:
+    description: Admin permission
+    default: op
+    children:
+      easyeconomy.command.reload: true
+      easyeconomy.balance.others: true

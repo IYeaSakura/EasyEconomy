@@ -1,0 +1,79 @@
+﻿# easyeconomy v2.0 主配置
+
+# ===== 数据库 =====
+database:
+  type: SQLITE          # SQLITE 或 MYSQL
+  mysql:
+    host: localhost
+    port: 3306
+    database: aeternum_shop
+    username: root
+    password: ""
+    pool-size: 10
+
+# ===== 货币设置 =====
+currency:
+  id: "coin"
+  display-name: "金币"
+  symbol: "&6⛁"
+  format: "%symbol%%amount%"
+  decimal-places: 0
+  starting-balance: 100
+  max-balance: 999999999
+
+# ===== 交易设置 =====
+trade:
+  # 玩家交易（/trade）
+  player-trade:
+    enabled: true
+    request-timeout-seconds: 60
+    max-distance: 10.0
+    tax-percent: 0          # 玩家交易税率（0-100）
+
+  # 玩家市场
+  market:
+    enabled: true
+    max-listings-per-player: 8
+    listing-duration-hours: 24
+    listing-tax-percent: 2   # 挂单手续费
+    sale-tax-percent: 5      # 成交税率
+    allow-unstackable: false # 是否允许不可堆叠物品上架
+
+  # 系统商店
+  system-shop:
+    enabled: true
+    tax-percent: 0
+
+# ===== 信箱设置 =====
+mailbox:
+  max-entries: 100
+
+# ===== 缓存设置 =====
+cache:
+  balance:
+    maximum-size: 10000
+    expire-minutes: 30
+  listing:
+    maximum-size: 5000
+    expire-minutes: 5
+  flush-interval-minutes: 5    # 余额批量写入间隔
+
+# ===== GUI 设置 =====
+gui:
+  default-rows: 6
+  border-item: GRAY_STAINED_GLASS_PANE
+  border-name: " "
+
+# ===== 功能开关 =====
+features:
+  system-shop: true
+  player-market: true
+  player-trade: true
+  mailbox: true
+  trade-history: true
+  balance-top: true    # 余额排行榜
+
+# ===== 排行榜设置 =====
+balance-top:
+  update-interval-minutes: 10
+  display-count: 10

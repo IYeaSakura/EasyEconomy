@@ -1,0 +1,230 @@
+﻿# 系统商店价格配置
+# 支持分类、权限控制、折扣/溢价
+
+shops:
+  # ===== 系统收购（玩家卖给系统） =====
+  buy:
+    display-name: "<green>系统收购"
+    icon: EMERALD_BLOCK
+    permission: "easyeconomy.shop.buy"
+    categories:
+      crops:
+        display-name: "<yellow>农作物"
+        icon: WHEAT
+        items:
+          wheat:
+            material: WHEAT
+            amount: 48
+            reward: 1.0
+          carrot:
+            material: CARROT
+            amount: 48
+            reward: 1.0
+          potato:
+            material: POTATO
+            amount: 48
+            reward: 1.0
+          beetroot:
+            material: BEETROOT
+            amount: 48
+            reward: 1.0
+          pumpkin:
+            material: PUMPKIN
+            amount: 32
+            reward: 1.0
+          melon_slice:
+            material: MELON_SLICE
+            amount: 48
+            reward: 1.0
+      minerals:
+        display-name: "<blue>矿物"
+        icon: DIAMOND
+        items:
+          raw_copper:
+            material: RAW_COPPER
+            amount: 48
+            reward: 1.0
+          raw_iron:
+            material: RAW_IRON
+            amount: 32
+            reward: 1.0
+          raw_gold:
+            material: RAW_GOLD
+            amount: 16
+            reward: 1.0
+          coal:
+            material: COAL
+            amount: 64
+            reward: 1.0
+          redstone:
+            material: REDSTONE
+            amount: 48
+            reward: 1.0
+          lapis_lazuli:
+            material: LAPIS_LAZULI
+            amount: 48
+            reward: 1.0
+          emerald:
+            material: EMERALD
+            amount: 16
+            reward: 1.0
+          diamond:
+            material: DIAMOND
+            amount: 1
+            reward: 2.0
+          ancient_debris:
+            material: ANCIENT_DEBRIS
+            amount: 1
+            reward: 8.0
+      rare:
+        display-name: "<light_purple>稀有物品"
+        icon: NETHER_STAR
+        items:
+          heart_of_the_sea:
+            material: HEART_OF_THE_SEA
+            amount: 1
+            reward: 6.0
+          nether_star:
+            material: NETHER_STAR
+            amount: 1
+            reward: 64.0
+      mob_drops:
+        display-name: "<red>怪物掉落物"
+        icon: ROTTEN_FLESH
+        items:
+          rotten_flesh:
+            material: ROTTEN_FLESH
+            amount: 32
+            reward: 1.0
+          bone:
+            material: BONE
+            amount: 24
+            reward: 1.0
+          string:
+            material: STRING
+            amount: 32
+            reward: 1.0
+          spider_eye:
+            material: SPIDER_EYE
+            amount: 24
+            reward: 1.0
+          gunpowder:
+            material: GUNPOWDER
+            amount: 16
+            reward: 1.0
+
+  # ===== 系统出售（玩家从系统购买） =====
+  sell:
+    display-name: "<blue>系统出售"
+    icon: DIAMOND_BLOCK
+    permission: "easyeconomy.shop.sell"
+    categories:
+      building:
+        display-name: "<gray>建材"
+        icon: OAK_LOG
+        items:
+          oak_log:
+            material: OAK_LOG
+            amount: 16
+            cost: 1.0
+          sand:
+            material: SAND
+            amount: 64
+            cost: 1.0
+      ingots:
+        display-name: "<yellow>矿物锭"
+        icon: IRON_INGOT
+        items:
+          copper_ingot:
+            material: COPPER_INGOT
+            amount: 8
+            cost: 1.0
+          iron_ingot:
+            material: IRON_INGOT
+            amount: 2
+            cost: 1.0
+          gold_ingot:
+            material: GOLD_INGOT
+            amount: 1
+            cost: 1.0
+      resources:
+        display-name: "<aqua>资源"
+        icon: REDSTONE
+        items:
+          redstone:
+            material: REDSTONE
+            amount: 16
+            cost: 1.0
+          lapis_lazuli:
+            material: LAPIS_LAZULI
+            amount: 16
+            cost: 1.0
+          diamond:
+            material: DIAMOND
+            amount: 1
+            cost: 8.0
+          emerald:
+            material: EMERALD
+            amount: 8
+            cost: 1.0
+      nether:
+        display-name: "<red>下界材料"
+        icon: BLAZE_ROD
+        items:
+          netherite_scrap:
+            material: NETHERITE_SCRAP
+            amount: 1
+            cost: 64.0
+          ender_pearl:
+            material: ENDER_PEARL
+            amount: 1
+            cost: 4.0
+          blaze_rod:
+            material: BLAZE_ROD
+            amount: 1
+            cost: 4.0
+          ghast_tear:
+            material: GHAST_TEAR
+            amount: 1
+            cost: 8.0
+      food:
+        display-name: "<green>食物"
+        icon: APPLE
+        items:
+          firework_rocket:
+            material: FIREWORK_ROCKET
+            amount: 4
+            cost: 1.0
+          apple:
+            material: APPLE
+            amount: 1
+            cost: 1.0
+      special:
+        display-name: "<light_purple>特殊物品"
+        icon: TOTEM_OF_UNDYING
+        permission: "easyeconomy.shop.sell.special"
+        items:
+          villager_spawn_egg:
+            material: VILLAGER_SPAWN_EGG
+            amount: 1
+            cost: 256.0
+          totem_of_undying:
+            material: TOTEM_OF_UNDYING
+            amount: 1
+            cost: 128.0
+          ominous_bottle:
+            material: OMINOUS_BOTTLE
+            amount: 1
+            cost: 64.0
+
+# ===== 折扣/溢价配置 =====
+# 基于权限组的价格调整
+discounts:
+  vip:
+    permission: "easyeconomy.discount.vip"
+    buy-multiplier: 1.1    # 收购价 ×1.1（VIP 卖得更多）
+    sell-multiplier: 0.9   # 出售价 ×0.9（VIP 买得更便宜）
+  svip:
+    permission: "easyeconomy.discount.svip"
+    buy-multiplier: 1.25
+    sell-multiplier: 0.8

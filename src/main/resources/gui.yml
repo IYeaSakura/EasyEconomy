@@ -1,0 +1,233 @@
+# GUI 布局配置
+# 所有 GUI 的标题、行数、物品位置均可在此配置
+
+# ===== 主菜单 =====
+main-menu:
+  title: "<gold>系统商店"
+  rows: 6
+  border:
+    material: GRAY_STAINED_GLASS_PANE
+    name: " "
+  items:
+    system-buy:
+      slot: 20
+      material: EMERALD_BLOCK
+      name: "<green>系统收购"
+      lore:
+        - "<gray>将物品出售给系统"
+        - "<gray>换取金币"
+      action: "open:buy"
+    system-sell:
+      slot: 22
+      material: DIAMOND_BLOCK
+      name: "<blue>系统出售"
+      lore:
+        - "<gray>用金币购买物品"
+      action: "open:sell"
+    player-market:
+      slot: 24
+      material: CHEST
+      name: "<yellow>玩家市场"
+      lore:
+        - "<gray>浏览其他玩家的挂单"
+      action: "open:market"
+    mailbox:
+      slot: 31
+      material: ENDER_CHEST
+      name: "<light_purple>交易信箱"
+      lore:
+        - "<gray>领取离线交易收益和暂存物品"
+      action: "open:mailbox"
+    my-listings:
+      slot: 33
+      material: BOOK
+      name: "<aqua>我的挂单"
+      lore:
+        - "<gray>查看和管理你的挂单"
+      action: "open:my-listings"
+    balance-display:
+      slot: 13
+      material: GOLD_INGOT
+      name: "<gold>我的余额"
+      lore:
+        - "<gray>当前余额: <yellow>%balance%"
+      action: "none"
+    close:
+      slot: 49
+      material: BARRIER
+      name: "<red>关闭"
+      action: "close"
+
+# ===== 系统收购菜单 =====
+buy-menu:
+  title: "<green>系统收购"
+  rows: 6
+  border:
+    material: GRAY_STAINED_GLASS_PANE
+    name: " "
+  items:
+    back:
+      slot: 49
+      material: BARRIER
+      name: "<red>返回"
+      action: "open:main"
+    back-to-categories:
+      slot: 45
+      material: ARROW
+      name: "<yellow>返回分类"
+      action: "back:categories"
+
+# ===== 系统出售菜单 =====
+sell-menu:
+  title: "<blue>系统出售"
+  rows: 6
+  border:
+    material: GRAY_STAINED_GLASS_PANE
+    name: " "
+  items:
+    back:
+      slot: 49
+      material: BARRIER
+      name: "<red>返回"
+      action: "open:main"
+    back-to-categories:
+      slot: 45
+      material: ARROW
+      name: "<yellow>返回分类"
+      action: "back:categories"
+
+# ===== 玩家市场菜单 =====
+market-menu:
+  title: "<yellow>玩家市场"
+  rows: 6
+  border:
+    material: GRAY_STAINED_GLASS_PANE
+    name: " "
+  items:
+    back:
+      slot: 49
+      material: BARRIER
+      name: "<red>返回"
+      action: "open:main"
+    previous-page:
+      slot: 45
+      material: ARROW
+      name: "<yellow>上一页"
+      action: "prev-page"
+    next-page:
+      slot: 53
+      material: ARROW
+      name: "<yellow>下一页"
+      action: "next-page"
+    search:
+      slot: 48
+      material: COMPASS
+      name: "<yellow>搜索"
+      lore:
+        - "<gray>点击输入搜索关键词"
+      action: "search"
+    sort:
+      slot: 50
+      material: HOPPER
+      name: "<yellow>排序"
+      lore:
+        - "<gray>点击切换排序方式"
+        - "<gray>当前: %sort%"
+      action: "sort"
+
+# ===== 我的挂单菜单 =====
+my-listings-menu:
+  title: "<aqua>我的挂单"
+  rows: 6
+  border:
+    material: GRAY_STAINED_GLASS_PANE
+    name: " "
+  items:
+    back:
+      slot: 49
+      material: BARRIER
+      name: "<red>返回"
+      action: "open:main"
+
+# ===== 确认购买菜单 =====
+confirm-menu:
+  title: "<yellow>确认购买"
+  rows: 6
+  border:
+    material: GRAY_STAINED_GLASS_PANE
+    name: " "
+  items:
+    confirm:
+      slot: 29
+      material: LIME_WOOL
+      name: "<green>确认购买"
+      action: "confirm"
+    cancel:
+      slot: 33
+      material: RED_WOOL
+      name: "<red>取消"
+      action: "cancel"
+    back:
+      slot: 49
+      material: BARRIER
+      name: "<red>返回"
+      action: "back"
+
+# ===== 信箱菜单 =====
+mailbox-menu:
+  title: "<light_purple>交易信箱"
+  rows: 6
+  border:
+    material: GRAY_STAINED_GLASS_PANE
+    name: " "
+  items:
+    back:
+      slot: 49
+      material: BARRIER
+      name: "<red>返回"
+      action: "open:main"
+    previous-page:
+      slot: 45
+      material: ARROW
+      name: "<yellow>上一页"
+      action: "prev-page"
+    next-page:
+      slot: 53
+      material: ARROW
+      name: "<yellow>下一页"
+      action: "next-page"
+
+# ===== 历史记录菜单 =====
+history-menu:
+  title: "<aqua>交易记录"
+  rows: 6
+  border:
+    material: GRAY_STAINED_GLASS_PANE
+    name: " "
+  items:
+    back:
+      slot: 49
+      material: BARRIER
+      name: "<red>返回"
+      action: "open:main"
+
+# ===== 交易 GUI =====
+trade-menu:
+  title: "<yellow>玩家交易"
+  rows: 6
+  border:
+    material: GRAY_STAINED_GLASS_PANE
+    name: " "
+  items:
+    confirm:
+      slot: 47
+      material: LIME_WOOL
+      name: "<green>确认交易"
+      lore:
+        - "<gray>双方确认后交易生效"
+      action: "confirm"
+    cancel:
+      slot: 51
+      material: RED_WOOL
+      name: "<red>取消交易"
+      action: "cancel"
