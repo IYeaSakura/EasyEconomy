@@ -1,6 +1,7 @@
 package net.sakurain.mc.easyeconomy.command;
 
 import net.sakurain.mc.easyeconomy.EasyEconomy;
+import net.sakurain.mc.easyeconomy.feature.Feature;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -25,8 +26,9 @@ public class TradeCommand implements CommandExecutor {
             return true;
         }
 
-        if (!plugin.getConfigManager().getBoolean("trade.player-trade.enabled", true)) {
-            plugin.getMessageManager().send(player, "no-permission");
+        if (!plugin.getFeatures().isEnabled(Feature.PLAYER_TRADE)) {
+            plugin.getMessageManager().send(player, "feature-disabled",
+                    "feature", Feature.PLAYER_TRADE.getDisplayName());
             return true;
         }
 
@@ -38,10 +40,25 @@ public class TradeCommand implements CommandExecutor {
         switch (args[0].toLowerCase()) {
             case "accept" -> handleAccept(player);
             case "deny" -> handleDeny(player);
+            case "self" -> handleSelf(player);
             default -> handleRequest(player, args[0]);
         }
 
         return true;
+    }
+
+    /**
+     * 自助交易：与自己交易，用于测试交易流程。
+     */
+    private void handleSelf(Player player) {
+        var result = plugin.getTradeManager().startSelfTrade(player);
+        if (!result.success) {
+            if (result.messageKey != null) {
+                plugin.getMessageManager().send(player, result.messageKey);
+            }
+            return;
+        }
+        openTradeGUI(player);
     }
 
     private void handleRequest(Player requester, String targetName) {
@@ -54,6 +71,12 @@ public class TradeCommand implements CommandExecutor {
         var result = plugin.getTradeManager().sendRequest(requester, target);
         if (!result.success && result.messageKey != null) {
             plugin.getMessageManager().send(requester, result.messageKey);
+            return;
+        }
+
+        // 与自己交易不走"请求 / 接受"流程，会话立即建立，需要直接打开界面
+        if (plugin.getTradeManager().isSelfTrade(requester.getUniqueId())) {
+            openTradeGUI(requester);
         }
     }
 
@@ -66,7 +89,6 @@ public class TradeCommand implements CommandExecutor {
             return;
         }
 
-        // 打开交易 GUI
         openTradeGUI(accepter);
     }
 
@@ -79,7 +101,15 @@ public class TradeCommand implements CommandExecutor {
 
     private void openTradeGUI(Player player) {
         var session = plugin.getTradeManager().getSession(player.getUniqueId());
-        if (session == null) return;
+        if (session == null) {
+            return;
+        }
+
+        if (session.isSelfTrade()) {
+            // 自助交易只有一个人，只开一个界面，左右两侧都由本人操作
+            new net.sakurain.mc.easyeconomy.trade.TradeGUI(player, session).open();
+            return;
+        }
 
         Player other = Bukkit.getPlayer(session.getOtherPlayer(player.getUniqueId()));
         if (other == null) {
@@ -87,7 +117,6 @@ public class TradeCommand implements CommandExecutor {
             return;
         }
 
-        // 打开交易 GUI（双方）
         new net.sakurain.mc.easyeconomy.trade.TradeGUI(player, session).open();
         new net.sakurain.mc.easyeconomy.trade.TradeGUI(other, session).open();
     }

@@ -1,6 +1,7 @@
 package net.sakurain.mc.easyeconomy.listener;
 
 import net.sakurain.mc.easyeconomy.EasyEconomy;
+import net.sakurain.mc.easyeconomy.feature.Feature;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -18,11 +19,18 @@ public class PlayerJoinListener implements Listener {
 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
-        // 加载玩家余额到缓存
-        plugin.getBalanceManager().loadPlayer(event.getPlayer().getUniqueId());
+        // 记录玩家名：外部经济插件（Vault）模式下用于余额排行榜的余额快照
+        plugin.getEconomy().rememberName(event.getPlayer().getUniqueId(), event.getPlayer().getName());
 
-        // 检查信箱
-        if (!plugin.getConfigManager().getBoolean("features.mailbox", true)) {
+        // 内置货币需要加载余额缓存；Vault 模式下为空操作
+        plugin.getEconomy().loadPlayer(event.getPlayer().getUniqueId());
+
+        // 外部经济插件模式下同步一次余额快照，让排行榜能列出该玩家
+        if (!plugin.getEconomy().isInternal()) {
+            plugin.getEconomy().syncSnapshot(event.getPlayer().getUniqueId());
+        }
+
+        if (!plugin.getFeatures().isEnabled(Feature.MAILBOX)) {
             return;
         }
 
@@ -42,8 +50,9 @@ public class PlayerJoinListener implements Listener {
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        // 标记玩家余额为脏数据，等待批量写入
-        // 保留在缓存中（不移除），以便快速重新加入
-        plugin.getBalanceManager().unloadPlayer(event.getPlayer().getUniqueId(), false);
+        // 清理交易请求与会话，避免对方卡在"交易中"
+        plugin.getTradeManager().handleQuit(event.getPlayer().getUniqueId());
+
+        plugin.getEconomy().unloadPlayer(event.getPlayer().getUniqueId());
     }
 }

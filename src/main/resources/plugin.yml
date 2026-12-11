@@ -1,38 +1,38 @@
 name: EasyEconomy
 version: '${project.version}'
 main: net.sakurain.mc.easyeconomy.EasyEconomy
-description: A high-performance virtual currency economy plugin for PaperMC 26.1.2 & 26.2 (Purpur compatible)
+description: A high-performance virtual currency economy plugin for PaperMC 1.20.1 - 26.3 (Purpur compatible)
 author: Yuyang.Wang
-api-version: '26.1.2'
+api-version: '1.20'
 load: POSTWORLD
+softdepend: [Vault]
 
 commands:
   shop:
-    description: Open the EasyEconomy main menu
-    usage: /shop [history|reload|mailbox|add|show]
-    aliases: [shop]
+    description: Open the EasyEconomy main menu / 打开商店主菜单
+    usage: /shop [buy|sell|market|mailbox|history|add|show|price|reload]
     permission: easyeconomy.command.shop
     permission-message: "<red>You don't have permission to use this command."
   balance:
-    description: Check your balance
+    description: Check your balance / 查看余额
     usage: /balance [player]
     aliases: [bal, money]
     permission: easyeconomy.balance
     permission-message: "<red>You don't have permission to use this command."
   pay:
-    description: Pay another player
+    description: Pay another player / 转账
     usage: /pay <player> <amount>
     aliases: [pay]
     permission: easyeconomy.pay
     permission-message: "<red>You don't have permission to use this command."
   trade:
-    description: Trade with another player
+    description: Trade with another player / 玩家交易
     usage: /trade <player|accept|deny>
     aliases: [trade]
     permission: easyeconomy.trade
     permission-message: "<red>You don't have permission to use this command."
   balancetop:
-    description: View balance top
+    description: View balance top / 余额排行榜
     usage: /balancetop [limit]
     aliases: [baltop, moneytop]
     permission: easyeconomy.balancetop
@@ -41,6 +41,15 @@ commands:
 permissions:
   easyeconomy.command.shop:
     description: Open the shop menu
+    default: true
+  easyeconomy.command.buy:
+    description: Open the system buy menu
+    default: true
+  easyeconomy.command.sell:
+    description: Open the system sell menu
+    default: true
+  easyeconomy.command.market:
+    description: Open the player market
     default: true
   easyeconomy.command.add:
     description: List items on the player market
@@ -69,6 +78,9 @@ permissions:
   easyeconomy.trade:
     description: Trade with another player
     default: true
+  easyeconomy.trade.self:
+    description: Allow self-trading (testing the trade flow without a second player)
+    default: op
   easyeconomy.balancetop:
     description: View balance top
     default: true
@@ -78,3 +90,7 @@ permissions:
     children:
       easyeconomy.command.reload: true
       easyeconomy.balance.others: true
+      easyeconomy.admin.price: true
+  easyeconomy.admin.price:
+    description: Manage the system shop prices and server-wide limits
+    default: op

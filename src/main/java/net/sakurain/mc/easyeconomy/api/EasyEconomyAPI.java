@@ -3,8 +3,8 @@ package net.sakurain.mc.easyeconomy.api;
 import net.sakurain.mc.easyeconomy.EasyEconomy;
 import net.sakurain.mc.easyeconomy.api.events.TradeCompleteEvent;
 import net.sakurain.mc.easyeconomy.api.events.TradeListener;
-import net.sakurain.mc.easyeconomy.currency.BalanceManager;
 import net.sakurain.mc.easyeconomy.currency.Currency;
+import net.sakurain.mc.easyeconomy.economy.EconomyProvider;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
@@ -13,7 +13,7 @@ import java.util.UUID;
 
 /**
  * EasyEconomy 对外 API。
- * 供其他插件调用，提供货币操作、格式化、事件监听等功能。
+ * 货币操作统一走当前生效的经济实现（内置货币或 Vault），因此调用方无需关心后端。
  */
 public final class EasyEconomyAPI {
 
@@ -32,105 +32,82 @@ public final class EasyEconomyAPI {
         return instance;
     }
 
+    /**
+     * 当前经济实现名称，例如 INTERNAL 或 VAULT:Essentials。
+     */
+    public String getProviderName() {
+        return provider().name();
+    }
+
+    private EconomyProvider provider() {
+        return plugin.getEconomy().provider();
+    }
+
     // ==================== 货币操作 ====================
 
-    /**
-     * 获取玩家余额。
-     */
     public double getBalance(UUID playerUuid) {
-        return getBalanceManager().getBalance(playerUuid);
+        return provider().getBalance(playerUuid);
     }
 
-    /**
-     * 获取玩家余额。
-     */
     public double getBalance(Player player) {
-        return getBalanceManager().getBalance(player.getUniqueId());
+        return provider().getBalance(player.getUniqueId());
     }
 
-    /**
-     * 检查玩家是否有足够余额。
-     */
     public boolean has(UUID playerUuid, double amount) {
-        return getBalanceManager().has(playerUuid, amount);
+        return provider().has(playerUuid, amount);
     }
 
-    /**
-     * 从玩家账户扣款。
-     *
-     * @return 是否成功（余额不足时返回 false）
-     */
     public boolean withdraw(UUID playerUuid, double amount, String reason) {
-        return getBalanceManager().withdraw(playerUuid, amount, reason);
+        return provider().withdraw(playerUuid, amount, reason);
     }
 
-    /**
-     * 给玩家存款。
-     *
-     * @return 实际存入金额
-     */
     public double deposit(UUID playerUuid, double amount, String reason) {
-        return getBalanceManager().deposit(playerUuid, amount, reason);
+        return provider().deposit(playerUuid, amount, reason);
     }
 
-    /**
-     * 设置玩家余额（管理员操作）。
-     */
     public boolean setBalance(UUID playerUuid, double amount, String reason) {
-        return getBalanceManager().setBalance(playerUuid, amount, reason);
+        return provider().setBalance(playerUuid, amount, reason);
     }
 
-    /**
-     * 转账。
-     */
     public boolean transfer(UUID from, UUID to, double amount, String reason) {
-        return getBalanceManager().transfer(from, to, amount, reason);
+        return provider().transfer(from, to, amount, reason);
     }
 
     // ==================== 格式化 ====================
 
     /**
-     * 格式化金额显示，如 "⛁1,234"
+     * 格式化金额显示，如 "⛁1,234"。
      */
     public String format(double amount) {
-        return getCurrency().format(amount);
+        return provider().format(amount);
     }
 
     /**
-     * 格式化金额并附带货币名称，如 "1,234 金币"
+     * 格式化金额并附带货币名称，如 "1,234 金币"。
      */
     public String formatWithName(double amount) {
-        return getCurrency().formatWithName(amount);
+        return provider().formatWithName(amount);
     }
 
     /**
-     * 获取货币配置。
+     * 内置货币定义。使用 Vault 时返回的仍是配置里的货币定义，仅用于展示。
      */
     public Currency getCurrency() {
-        return getBalanceManager().getCurrency();
+        return plugin.getBalanceManager().getCurrency();
     }
 
     // ==================== 事件监听 ====================
 
-    /**
-     * 注册交易监听器。
-     */
     public void registerTradeListener(TradeListener listener) {
         if (!tradeListeners.contains(listener)) {
             tradeListeners.add(listener);
         }
     }
 
-    /**
-     * 取消注册交易监听器。
-     */
     public void unregisterTradeListener(TradeListener listener) {
         tradeListeners.remove(listener);
     }
 
-    /**
-     * 获取所有已注册的交易监听器。
-     */
     public List<TradeListener> getTradeListeners() {
         return new ArrayList<>(tradeListeners);
     }
@@ -157,11 +134,5 @@ public final class EasyEconomyAPI {
                 plugin.getLogger().warning("Trade listener error: " + e.getMessage());
             }
         }
-    }
-
-    // ==================== 内部方法 ====================
-
-    private BalanceManager getBalanceManager() {
-        return plugin.getBalanceManager();
     }
 }

@@ -8,7 +8,6 @@ import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
 /**
  * /balance 和 /pay 指令的 Tab 补全器。
@@ -26,7 +25,7 @@ public class EconomyTabCompleter implements TabCompleter {
         List<String> results = new ArrayList<>();
 
         if (command.getName().equalsIgnoreCase("balance")) {
-            if (args.length == 1 && sender.hasPermission("EasyEconomy.balance.others")) {
+            if (args.length == 1 && sender.hasPermission("easyeconomy.balance.others")) {
                 return filterStartingWith(getOnlinePlayerNames(), args[0]);
             }
         }
@@ -36,11 +35,24 @@ public class EconomyTabCompleter implements TabCompleter {
                 return filterStartingWith(getOnlinePlayerNames(), args[0]);
             }
             if (args.length == 2) {
-                // 建议常见金额
                 results.add("100");
                 results.add("1000");
                 results.add("10000");
                 return filterStartingWith(results, args[1]);
+            }
+        }
+
+        if (command.getName().equalsIgnoreCase("trade")) {
+            if (args.length == 1) {
+                results.add("accept");
+                results.add("deny");
+                // 自助交易需要配置开关与权限同时放行，否则补全出来也只会报错
+                if (sender.hasPermission("easyeconomy.trade.self")
+                        && plugin.getConfigManager().getBoolean("trade.player-trade.allow-self-trade", true)) {
+                    results.add("self");
+                }
+                results.addAll(getOnlinePlayerNames());
+                return filterStartingWith(results, args[0]);
             }
         }
 
@@ -50,13 +62,13 @@ public class EconomyTabCompleter implements TabCompleter {
     private List<String> getOnlinePlayerNames() {
         return plugin.getServer().getOnlinePlayers().stream()
                 .map(Player::getName)
-                .collect(Collectors.toList());
+                .toList();
     }
 
     private List<String> filterStartingWith(List<String> options, String prefix) {
         String lower = prefix.toLowerCase();
         return options.stream()
                 .filter(s -> s.toLowerCase().startsWith(lower))
-                .collect(Collectors.toList());
+                .toList();
     }
 }
