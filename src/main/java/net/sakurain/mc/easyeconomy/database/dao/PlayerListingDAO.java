@@ -24,16 +24,17 @@ public class PlayerListingDAO {
     }
 
     public void insert(PlayerListing listing) throws SQLException {
-        String sql = "INSERT INTO player_listings (seller, seller_name, item_type, item_amount, price, post_time, status) VALUES (?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO player_listings (seller, seller_name, item_type, item_amount, item_data, price, post_time, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
         try (Connection conn = databaseManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, java.sql.Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, listing.getSeller().toString());
             ps.setString(2, listing.getSellerName());
             ps.setString(3, listing.getItemType());
             ps.setInt(4, listing.getItemAmount());
-            ps.setDouble(5, listing.getPrice());
-            ps.setTimestamp(6, Timestamp.valueOf(listing.getPostTime()));
-            ps.setString(7, listing.getStatus().name());
+            ps.setString(5, listing.getItemData());
+            ps.setDouble(6, listing.getPrice());
+            ps.setTimestamp(7, Timestamp.valueOf(listing.getPostTime()));
+            ps.setString(8, listing.getStatus().name());
             ps.executeUpdate();
 
             try (ResultSet rs = ps.getGeneratedKeys()) {
@@ -141,10 +142,22 @@ public class PlayerListingDAO {
         listing.setSellerName(rs.getString("seller_name"));
         listing.setItemType(rs.getString("item_type"));
         listing.setItemAmount(rs.getInt("item_amount"));
+        listing.setItemData(readItemData(rs));
         listing.setPrice(rs.getDouble("price"));
         Timestamp ts = rs.getTimestamp("post_time");
         listing.setPostTime(ts != null ? ts.toLocalDateTime() : LocalDateTime.now());
         listing.setStatus(ListingStatus.valueOf(rs.getString("status")));
         return listing;
+    }
+
+    /**
+     * 兼容旧库：item_data 列可能尚未添加。
+     */
+    private String readItemData(ResultSet rs) {
+        try {
+            return rs.getString("item_data");
+        } catch (SQLException e) {
+            return null;
+        }
     }
 }

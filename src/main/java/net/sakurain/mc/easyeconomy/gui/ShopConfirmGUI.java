@@ -1,24 +1,32 @@
 package net.sakurain.mc.easyeconomy.gui;
 
+import net.sakurain.mc.easyeconomy.util.ItemUtil;
+import net.kyori.adventure.text.Component;
+import net.sakurain.mc.easyeconomy.feature.Feature;
 import net.sakurain.mc.easyeconomy.model.PlayerListing;
+import net.sakurain.mc.easyeconomy.util.ItemCodec;
 import net.sakurain.mc.easyeconomy.util.TimeUtil;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * 购买确认界面。
+ */
 public class ShopConfirmGUI extends AbstractGUI {
 
     private final int listingId;
     private final int returnPage;
 
     public ShopConfirmGUI(Player player, int listingId, int returnPage) {
-        super(player, "confirm", 6);
+        super(player, "confirm-menu", 6);
         this.listingId = listingId;
         this.returnPage = returnPage;
         initialize();
@@ -37,39 +45,64 @@ public class ShopConfirmGUI extends AbstractGUI {
         }
 
         if (optional.isEmpty()) {
-            setItem(22, createGuiItem(Material.BARRIER, "<red>挂单已失效", new ArrayList<>()));
+            setItem(22, createGuiItem(Material.BARRIER,
+                    text("gui.confirm-menu.missing", "<red>挂单已失效"), new ArrayList<>()));
             return;
         }
 
         PlayerListing listing = optional.get();
-        Material material = Material.matchMaterial(listing.getItemType());
-        if (material == null) material = Material.BARRIER;
+        Material fallback = ItemUtil.matchMaterial(listing.getItemType());
+        if (fallback == null) fallback = Material.BARRIER;
 
-        int durationHours = plugin.getConfigManager().getInt("player-trade.listing-duration-hours", 24);
+        ItemStack goods = ItemCodec.restore(listing.getItemData(), listing.getItemType(), listing.getItemAmount());
+        if (goods == null) {
+            goods = new ItemStack(fallback);
+        }
+        goods.setAmount(Math.max(1, Math.min(listing.getItemAmount(), goods.getMaxStackSize())));
+
+        int durationHours = plugin.getConfigManager().getInt("trade.market.listing-duration-hours", 24);
         java.time.LocalDateTime expireTime = listing.getPostTime().plusHours(durationHours);
 
-        List<String> lore = new ArrayList<>();
-        lore.add("<gray>数量: <yellow>" + listing.getItemAmount());
-        lore.add("<gray>总价: <yellow>" + plugin.getBalanceManager().getCurrency().format(listing.getPrice()));
-        lore.add("<gray>卖家: <yellow>" + listing.getSellerName());
-        lore.add("<gray>剩余时间: <yellow>" + TimeUtil.formatRemaining(expireTime));
+        List<Component> lore = plugin.getMessageManager().guiList("gui.confirm-menu.listing-lore",
+                "amount", String.valueOf(listing.getItemAmount()),
+                "total", plugin.getEconomy().format(listing.getPrice()),
+                "seller", listing.getSellerName(),
+                "time", TimeUtil.formatRemaining(expireTime));
 
-        setItem(13, createGuiItem(material, listing.getItemAmount(), lore));
+        ItemMeta meta = goods.getItemMeta();
+        if (meta != null && !lore.isEmpty()) {
+            meta.lore(lore);
+            goods.setItemMeta(meta);
+        }
+        setItem(13, goods);
 
-        setItem(29, plugin.getGuiManager().getGuiItem("confirm.confirm"));
-        setItem(33, plugin.getGuiManager().getGuiItem("confirm.cancel"));
+        setItem(29, plugin.getGuiManager().getGuiItem("confirm-menu.items.confirm"));
+        setItem(33, plugin.getGuiManager().getGuiItem("confirm-menu.items.cancel"));
     }
 
     @Override
     public void onClick(InventoryClickEvent event) {
+        event.setCancelled(true);
         int slot = event.getSlot();
 
         if (slot == 29) {
+            if (!plugin.getFeatures().isEnabled(Feature.PLAYER_MARKET)) {
+                plugin.getMessageManager().send(player, "feature-disabled",
+                        "feature", Feature.PLAYER_MARKET.getDisplayName());
+                return;
+            }
             var result = plugin.getTransactionManager().playerTrade(player, listingId);
             plugin.getMessageManager().send(player, result.getMessageKey(), result.getPlaceholders());
-            new ShopPlayerGUI(player, returnPage).open();
+            if (result.isSuccess()) {
+                new ShopPlayerGUI(player, returnPage).open();
+            }
         } else if (slot == 33 || slot == 49) {
             new ShopPlayerGUI(player, returnPage).open();
         }
+    }
+
+    private String text(String path, String fallback, String... placeholders) {
+        String value = plugin.getMessageManager().guiRaw(path, placeholders);
+        return value == null ? fallback : value;
     }
 }

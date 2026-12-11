@@ -1,10 +1,17 @@
 package net.sakurain.mc.easyeconomy.gui;
 
+import net.kyori.adventure.text.Component;
 import net.sakurain.mc.easyeconomy.EasyEconomy;
+import net.sakurain.mc.easyeconomy.feature.Feature;
+import net.sakurain.mc.easyeconomy.model.ShopPrice;
+import net.sakurain.mc.easyeconomy.model.ShopType;
 import net.sakurain.mc.easyeconomy.shop.PriceManager;
+import net.sakurain.mc.easyeconomy.transaction.TransactionResult;
 import net.sakurain.mc.easyeconomy.util.StringUtil;
+import net.sakurain.mc.easyeconomy.util.TimeUtil;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -13,86 +20,120 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 系统出售 GUI。
- * 显示所有出售分类，点击分类进入查看该分类下的物品。
+ * 系统出售 GUI：玩家用货币向系统购买物品。
+ *
+ * <p>物品不再分分类，全部平铺展示；数量多时按每页 28 个分页。</p>
+ *
+ * <p>图标永远只显示 1 个物品，价格按「单价」计算：</p>
+ * <ul>
+ *   <li>左键：购买 1 个</li>
+ *   <li>右键：购买 1 组（按物品最大堆叠数，64 / 16 / 1）</li>
+ *   <li>中键：在余额与背包空间允许的范围内尽可能多地购买</li>
+ * </ul>
  */
 public class ShopSellGUI extends ConfigurableGUI {
 
+    /** 每页展示的物品数量 */
+    private static final int ITEMS_PER_PAGE = 28;
+
     private final PriceManager priceManager;
-    private String currentCategory = null;
+    private int page;
 
     public ShopSellGUI(Player player) {
-        this(player, null);
+        this(player, 0);
     }
 
-    public ShopSellGUI(Player player, String category) {
+    public ShopSellGUI(Player player, int page) {
         super(player, "sell-menu");
         this.priceManager = EasyEconomy.getInstance().getPriceManager();
-        this.currentCategory = category;
+        this.page = Math.max(0, page);
         loadLayout();
-        if (category == null) {
-            showCategories();
+        showItems();
+    }
+
+    private void showItems() {
+        List<ShopPrice> items = priceManager.getSellItems(player);
+
+        int start = page * ITEMS_PER_PAGE;
+        if (start >= items.size() && page > 0) {
+            // 物品被删除或权限变化导致当前页越界时，回到第一页
+            this.page = 0;
+            start = 0;
+        }
+        int end = Math.min(start + ITEMS_PER_PAGE, items.size());
+
+        int slot = 10;
+        for (int i = start; i < end; i++) {
+            if (slot >= 44) break;
+            if (slot % 9 == 8) slot += 2;
+
+            ShopPrice price = items.get(i);
+            double unitPrice = priceManager.getSellPrice(player, price);
+            int stack = Math.max(1, price.getMaterial().getMaxStackSize());
+
+            // 图标始终只显示 1 个物品
+            ItemStack item = new ItemStack(price.getMaterial());
+            ItemMeta meta = item.getItemMeta();
+            if (meta != null) {
+                if (price.getDisplayName() != null && !price.getDisplayName().isEmpty()) {
+                    meta.displayName(StringUtil.toComponent(price.getDisplayName()));
+                }
+                List<Component> lore = new ArrayList<>(plugin.getMessageManager().guiList("gui.shop.sell-hint",
+                        "price", plugin.getEconomy().format(unitPrice),
+                        "cost", plugin.getEconomy().format(unitPrice),
+                        "stack", String.valueOf(stack)));
+                appendLimitInfo(lore, ShopType.SELL, price);
+                if (!lore.isEmpty()) {
+                    meta.lore(lore);
+                }
+                item.setItemMeta(meta);
+            }
+
+            setItem(slot, item, "sell", price);
+            slot++;
+        }
+
+        // 翻页按钮：没有对应页面时清空，避免出现点了没反应的按钮
+        if (page > 0) {
+            setItem(45, navItem("gui.sell-menu.items.previous-page.name", "<yellow>上一页"), "prev-page", null);
         } else {
-            showItems(category);
+            clearSlot(45);
+        }
+        if (end < items.size()) {
+            setItem(53, navItem("gui.sell-menu.items.next-page.name", "<yellow>下一页"), "next-page", null);
+        } else {
+            clearSlot(53);
         }
     }
 
     /**
-     * 显示分类列表。
+     * 追加全服限购信息。
+     *
+     * <p>没有限购时什么都不显示——「不限量」这种默认值属于废话，
+     * 玩家看不到这行反而更清爽。</p>
      */
-    private void showCategories() {
-        List<PriceManager.CategoryConfig> categories = priceManager.getSellCategories(player);
-
-        int slot = 10;
-        for (PriceManager.CategoryConfig cat : categories) {
-            if (slot >= 44) break;
-            if (slot % 9 == 8) slot += 2;
-
-            ItemStack item = new ItemStack(cat.icon);
-            ItemMeta meta = item.getItemMeta();
-            if (meta != null) {
-                meta.displayName(StringUtil.toComponent(cat.displayName));
-                List<net.kyori.adventure.text.Component> lore = new ArrayList<>();
-                lore.add(StringUtil.toComponent("<gray>点击浏览分类"));
-                lore.add(StringUtil.toComponent("<gray>物品数量: <yellow>" + cat.items.size()));
-                meta.lore(lore);
-                item.setItemMeta(meta);
-            }
-
-            setItem(slot, item, "category", cat);
-            slot++;
+    private void appendLimitInfo(List<Component> lore, ShopType type, ShopPrice price) {
+        if (!price.hasLimit()) {
+            return;
         }
+        int remaining = priceManager.getRemaining(type, price);
+        int limit = price.getLimitAmount();
+        lore.addAll(plugin.getMessageManager().guiList("gui.shop.limit-remaining",
+                "used", String.valueOf(Math.max(0, limit - remaining)),
+                "limit", String.valueOf(limit),
+                "remaining", String.valueOf(remaining),
+                "period", TimeUtil.formatDuration(priceManager.effectivePeriod(price))));
     }
 
-    /**
-     * 显示指定分类下的物品。
-     */
-    private void showItems(String categoryId) {
-        List<PriceManager.ItemPrice> items = priceManager.getSellItems(player, categoryId);
-
-        int slot = 10;
-        for (PriceManager.ItemPrice itemPrice : items) {
-            if (slot >= 44) break;
-            if (slot % 9 == 8) slot += 2;
-
-            double actualPrice = priceManager.getSellPrice(player, itemPrice);
-
-            ItemStack item = new ItemStack(itemPrice.material, itemPrice.amount);
-            ItemMeta meta = item.getItemMeta();
-            if (meta != null) {
-                List<net.kyori.adventure.text.Component> lore = new ArrayList<>();
-                lore.add(StringUtil.toComponent("<gray>购买数量: <yellow>" + itemPrice.amount));
-                lore.add(StringUtil.toComponent("<gray>花费: <yellow>" + plugin.getBalanceManager().getCurrency().format(actualPrice)));
-                lore.add(StringUtil.toComponent(""));
-                lore.add(StringUtil.toComponent("<green>左键购买 1 组"));
-                lore.add(StringUtil.toComponent("<green>右键购买全部"));
-                meta.lore(lore);
-                item.setItemMeta(meta);
-            }
-
-            setItem(slot, item, "sell", itemPrice);
-            slot++;
+    private ItemStack navItem(String langPath, String fallback) {
+        String name = plugin.getMessageManager().guiRaw(langPath);
+        ItemStack item = new ItemStack(Material.ARROW);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.displayName(StringUtil.toComponent(name != null ? name : fallback));
+            item.setItemMeta(meta);
         }
+        return item;
     }
 
     @Override
@@ -106,49 +147,53 @@ public class ShopSellGUI extends ConfigurableGUI {
             return;
         }
 
-        if (action.equals("back:categories")) {
-            new ShopSellGUI(player).open();
+        if (action.equals("prev-page")) {
+            if (page > 0) {
+                new ShopSellGUI(player, page - 1).open();
+            }
             return;
         }
 
-        if (action.equals("category")) {
-            PriceManager.CategoryConfig cat = (PriceManager.CategoryConfig) getData(slot);
-            if (cat != null) {
-                String categoryId = findCategoryId(cat);
-                if (categoryId != null) {
-                    new ShopSellGUI(player, categoryId).open();
-                }
-            }
+        if (action.equals("next-page")) {
+            new ShopSellGUI(player, page + 1).open();
             return;
         }
 
         if (action.equals("sell")) {
-            PriceManager.ItemPrice itemPrice = (PriceManager.ItemPrice) getData(slot);
-            if (itemPrice == null) return;
+            if (!plugin.getFeatures().isEnabled(Feature.SYSTEM_SELL)) {
+                plugin.getMessageManager().send(player, "feature-disabled",
+                        "feature", Feature.SYSTEM_SELL.getDisplayName());
+                return;
+            }
 
-            double price = priceManager.getSellPrice(player, itemPrice);
+            Object data = getData(slot);
+            if (!(data instanceof ShopPrice price)) {
+                return;
+            }
 
-            var result = event.getClick().isRightClick()
-                    ? plugin.getTransactionManager().systemSellMax(player, itemPrice.material.name(), itemPrice.amount, price)
-                    : plugin.getTransactionManager().systemSell(player, itemPrice.material.name(), itemPrice.amount, price);
+            double unitPrice = priceManager.getSellPrice(player, price);
+            TransactionResult result;
+
+            if (event.getClick() == ClickType.MIDDLE) {
+                // 中键：尽可能多地购买
+                result = plugin.getTransactionManager().systemSellMax(player, price.getItemType(), unitPrice);
+            } else if (event.getClick().isRightClick()) {
+                // 右键：一组
+                result = plugin.getTransactionManager().systemSell(player, price.getItemType(),
+                        Math.max(1, price.getMaterial().getMaxStackSize()), unitPrice);
+            } else {
+                // 左键：1 个
+                result = plugin.getTransactionManager().systemSell(player, price.getItemType(), 1, unitPrice);
+            }
 
             plugin.getMessageManager().send(player, result.getMessageKey(), result.getPlaceholders());
             if (result.isSuccess()) {
-                if (currentCategory != null) {
-                    new ShopSellGUI(player, currentCategory).open();
-                } else {
-                    new ShopSellGUI(player).open();
-                }
+                new ShopSellGUI(player, page).open();
             }
         }
     }
 
-    private String findCategoryId(PriceManager.CategoryConfig cat) {
-        for (String key : priceManager.getSellCategoryIds()) {
-            if (priceManager.getSellCategory(key) == cat) {
-                return key;
-            }
-        }
-        return null;
+    public int getPage() {
+        return page;
     }
 }

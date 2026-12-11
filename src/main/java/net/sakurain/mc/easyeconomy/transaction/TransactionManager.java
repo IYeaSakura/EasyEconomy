@@ -1,19 +1,24 @@
 package net.sakurain.mc.easyeconomy.transaction;
 
 import net.sakurain.mc.easyeconomy.EasyEconomy;
+import net.sakurain.mc.easyeconomy.api.EasyEconomyAPI;
 import net.sakurain.mc.easyeconomy.api.events.TradeCompleteEvent;
-import net.sakurain.mc.easyeconomy.currency.BalanceManager;
 import net.sakurain.mc.easyeconomy.database.DatabaseManager;
 import net.sakurain.mc.easyeconomy.database.dao.MailboxDAO;
 import net.sakurain.mc.easyeconomy.database.dao.PlayerListingDAO;
 import net.sakurain.mc.easyeconomy.database.dao.TradeRecordDAO;
+import net.sakurain.mc.easyeconomy.economy.EconomyService;
+import net.sakurain.mc.easyeconomy.feature.Feature;
 import net.sakurain.mc.easyeconomy.model.ListingStatus;
 import net.sakurain.mc.easyeconomy.model.MailboxEntry;
 import net.sakurain.mc.easyeconomy.model.MailboxType;
 import net.sakurain.mc.easyeconomy.model.PlayerListing;
+import net.sakurain.mc.easyeconomy.model.ShopPrice;
+import net.sakurain.mc.easyeconomy.model.ShopType;
 import net.sakurain.mc.easyeconomy.model.TradeRecord;
 import net.sakurain.mc.easyeconomy.model.TradeType;
 import net.sakurain.mc.easyeconomy.util.InventoryUtil;
+import net.sakurain.mc.easyeconomy.util.ItemCodec;
 import net.sakurain.mc.easyeconomy.util.ItemUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -22,26 +27,27 @@ import org.bukkit.inventory.ItemStack;
 
 import java.sql.SQLException;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
  * 交易管理器。
- * 所有交易操作使用虚拟货币（BalanceManager），不再操作物品货币。
+ * 所有金额都通过 {@link EconomyService} 结算，因此内置货币与 Vault 都可以工作。
+ * 物品一律保存完整 ItemStack 数据，附魔、改名、NBT 不会丢失。
  */
 public class TransactionManager {
 
     private final EasyEconomy plugin;
-    private final BalanceManager balanceManager;
-    private final DatabaseManager databaseManager;
+    private final EconomyService economy;
     private final PlayerListingDAO listingDAO;
     private final TradeRecordDAO tradeRecordDAO;
     private final MailboxDAO mailboxDAO;
 
     public TransactionManager(EasyEconomy plugin) {
         this.plugin = plugin;
-        this.balanceManager = plugin.getBalanceManager();
-        this.databaseManager = plugin.getDatabaseManager();
+        this.economy = plugin.getEconomy();
+        DatabaseManager databaseManager = plugin.getDatabaseManager();
         this.listingDAO = databaseManager.getPlayerListingDAO();
         this.tradeRecordDAO = databaseManager.getTradeRecordDAO();
         this.mailboxDAO = databaseManager.getMailboxDAO();
@@ -49,123 +55,198 @@ public class TransactionManager {
 
     // ==================== 系统收购（玩家卖给系统） ====================
 
-    public TransactionResult systemBuy(Player player, String itemType, int amount, double reward) {
-        Material material = Material.matchMaterial(itemType);
+    public TransactionResult systemBuy(Player player, String itemType, int amount, double unitPrice) {
+        if (!plugin.getFeatures().isEnabled(Feature.SYSTEM_BUY)) {
+            return TransactionResult.fail("feature-disabled", "feature", Feature.SYSTEM_BUY.getDisplayName());
+        }
+
+        Material material = ItemUtil.matchMaterial(itemType);
         if (material == null) {
             return TransactionResult.fail("listing-not-found");
         }
+        if (amount <= 0 || unitPrice < 0) {
+            return TransactionResult.fail("invalid-amount");
+        }
 
         int available = InventoryUtil.countItems(player, material);
-        if (available < amount) {
+        if (available <= 0) {
             return TransactionResult.fail("not-enough-items", "amount", String.valueOf(amount));
         }
 
-        InventoryUtil.removeItems(player, material, amount);
+        // 全服限购：周期内全服累计数量达到上限后不再收购
+        int requested = amount;
+        int allowed = Math.min(requested, available);
+        ShopPrice price = findPrice(ShopType.BUY, material);
+        if (price != null && price.hasLimit()) {
+            int remaining = plugin.getPriceManager().getRemaining(ShopType.BUY, price);
+            if (remaining <= 0) {
+                return TransactionResult.fail("shop-limit-reached",
+                        "item", material.name().toLowerCase(),
+                        "limit", String.valueOf(price.getLimitAmount()),
+                        "period", (plugin.getPriceManager().effectivePeriod(price) / 3600) + "h");
+            }
+            allowed = Math.min(allowed, remaining);
+        }
 
-        // 使用虚拟货币存款
-        double actualDeposit = balanceManager.deposit(player.getUniqueId(), reward, "System buy: " + itemType);
+        InventoryUtil.removeItems(player, material, allowed);
 
-        recordTrade(TradeType.SYSTEM_BUY, null, null, player.getUniqueId(), player.getName(), itemType, amount, reward);
+        double reward = unitPrice * allowed;
+        double tax = taxOf(reward, "trade.system-shop.tax-percent");
+        double net = Math.max(0, reward - tax);
+        double actualDeposit = economy.deposit(player.getUniqueId(), net, "System buy: " + material.name());
+        deliverRemainder(player.getUniqueId(), net - actualDeposit, "System buy remainder: " + material.name());
+
+        recordTrade(TradeType.SYSTEM_BUY, null, null, player.getUniqueId(), player.getName(),
+                material.name(), allowed, reward, tax);
+        plugin.getPriceManager().recordTrade(ShopType.BUY, player.getUniqueId(), itemTypeKey(material), allowed);
+
+        if (allowed < requested) {
+            notifyLimited(player, material, allowed, requested);
+        }
 
         return TransactionResult.success("buy-success",
-                "amount", String.valueOf(amount),
+                "amount", String.valueOf(allowed),
                 "item", material.name().toLowerCase(),
-                "reward", balanceManager.getCurrency().format(actualDeposit));
+                "reward", economy.format(actualDeposit));
     }
 
-    public TransactionResult systemBuyMax(Player player, String itemType, int amountPerTrade, double rewardPerTrade) {
-        Material material = Material.matchMaterial(itemType);
+    /**
+     * 玩家把背包里该物品全部卖给系统（界面中键点击）。
+     */
+    public TransactionResult systemBuyAll(Player player, String itemType, double unitPrice) {
+        Material material = ItemUtil.matchMaterial(itemType);
         if (material == null) {
             return TransactionResult.fail("listing-not-found");
         }
-
         int available = InventoryUtil.countItems(player, material);
-        if (available < amountPerTrade) {
-            return TransactionResult.fail("not-enough-items", "amount", String.valueOf(amountPerTrade));
+        if (available <= 0) {
+            return TransactionResult.fail("not-enough-items", "amount", "1");
         }
-
-        int maxSets = available / amountPerTrade;
-        int totalAmount = maxSets * amountPerTrade;
-        double totalReward = maxSets * rewardPerTrade;
-
-        InventoryUtil.removeItems(player, material, totalAmount);
-        double actualDeposit = balanceManager.deposit(player.getUniqueId(), totalReward, "System buy max: " + itemType);
-
-        recordTrade(TradeType.SYSTEM_BUY, null, null, player.getUniqueId(), player.getName(), itemType, totalAmount, totalReward);
-
-        return TransactionResult.success("buy-success",
-                "amount", String.valueOf(totalAmount),
-                "item", material.name().toLowerCase(),
-                "reward", balanceManager.getCurrency().format(actualDeposit));
+        return systemBuy(player, itemType, available, unitPrice);
     }
 
     // ==================== 系统出售（玩家从系统购买） ====================
 
-    public TransactionResult systemSell(Player player, String itemType, int amount, double cost) {
-        Material material = Material.matchMaterial(itemType);
+    public TransactionResult systemSell(Player player, String itemType, int amount, double unitPrice) {
+        if (!plugin.getFeatures().isEnabled(Feature.SYSTEM_SELL)) {
+            return TransactionResult.fail("feature-disabled", "feature", Feature.SYSTEM_SELL.getDisplayName());
+        }
+
+        Material material = ItemUtil.matchMaterial(itemType);
         if (material == null) {
             return TransactionResult.fail("listing-not-found");
         }
-
-        if (!balanceManager.has(player.getUniqueId(), cost)) {
-            return TransactionResult.fail("not-enough-currency", "amount", balanceManager.getCurrency().format(cost));
+        if (amount <= 0 || unitPrice <= 0) {
+            return TransactionResult.fail("invalid-price");
         }
 
-        if (!InventoryUtil.canHold(player, material, amount)) {
+        int requested = amount;
+
+        // 全服限购
+        int allowed = requested;
+        ShopPrice price = findPrice(ShopType.SELL, material);
+        if (price != null && price.hasLimit()) {
+            int remaining = plugin.getPriceManager().getRemaining(ShopType.SELL, price);
+            if (remaining <= 0) {
+                return TransactionResult.fail("shop-limit-reached",
+                        "item", material.name().toLowerCase(),
+                        "limit", String.valueOf(price.getLimitAmount()),
+                        "period", (plugin.getPriceManager().effectivePeriod(price) / 3600) + "h");
+            }
+            allowed = Math.min(allowed, remaining);
+        }
+
+        // 余额收敛
+        double balance = economy.getBalance(player.getUniqueId());
+        int affordable = (int) Math.floor((balance + 1e-9) / unitPrice);
+        if (affordable < allowed) {
+            allowed = affordable;
+        }
+        if (allowed <= 0) {
+            return TransactionResult.fail("not-enough-currency", "amount", economy.format(unitPrice));
+        }
+
+        // 背包空间收敛
+        int space = InventoryUtil.getFreeSpace(player, material);
+        if (space < allowed) {
+            allowed = space;
+        }
+        if (allowed <= 0) {
             return TransactionResult.fail("inventory-full");
         }
 
-        if (!balanceManager.withdraw(player.getUniqueId(), cost, "System sell: " + itemType)) {
-            return TransactionResult.fail("not-enough-currency", "amount", balanceManager.getCurrency().format(cost));
+        double cost = unitPrice * allowed;
+        if (!economy.withdraw(player.getUniqueId(), cost, "System sell: " + material.name())) {
+            return TransactionResult.fail("not-enough-currency", "amount", economy.format(cost));
         }
 
-        player.getInventory().addItem(new ItemStack(material, amount));
-        recordTrade(TradeType.SYSTEM_SELL, player.getUniqueId(), player.getName(), null, null, itemType, amount, cost);
+        InventoryUtil.giveItems(player, new ItemStack(material, allowed));
+        recordTrade(TradeType.SYSTEM_SELL, player.getUniqueId(), player.getName(), null, null,
+                material.name(), allowed, cost, 0);
+        plugin.getPriceManager().recordTrade(ShopType.SELL, player.getUniqueId(), itemTypeKey(material), allowed);
+
+        if (allowed < requested) {
+            notifyLimited(player, material, allowed, requested);
+        }
 
         return TransactionResult.success("sell-success",
-                "amount", String.valueOf(amount),
-                "item", itemType,
-                "cost", balanceManager.getCurrency().format(cost));
+                "amount", String.valueOf(allowed),
+                "item", material.name().toLowerCase(),
+                "cost", economy.format(cost));
     }
 
-    public TransactionResult systemSellMax(Player player, String itemType, int amountPerTrade, double costPerTrade) {
-        Material material = Material.matchMaterial(itemType);
+    /**
+     * 玩家尽可能多地购买该物品（界面中键点击）：受余额、背包空间与全服限购共同限制。
+     */
+    public TransactionResult systemSellMax(Player player, String itemType, double unitPrice) {
+        if (!plugin.getFeatures().isEnabled(Feature.SYSTEM_SELL)) {
+            return TransactionResult.fail("feature-disabled", "feature", Feature.SYSTEM_SELL.getDisplayName());
+        }
+
+        Material material = ItemUtil.matchMaterial(itemType);
         if (material == null) {
             return TransactionResult.fail("listing-not-found");
         }
-
-        double balance = balanceManager.getBalance(player.getUniqueId());
-        if (balance < costPerTrade) {
-            return TransactionResult.fail("not-enough-currency", "amount", balanceManager.getCurrency().format(costPerTrade));
+        if (unitPrice <= 0) {
+            return TransactionResult.fail("invalid-price");
         }
 
-        int maxByBalance = (int) (balance / costPerTrade);
-        int maxByInventory = InventoryUtil.getFreeSpace(player, material) / amountPerTrade;
-        int maxSets = Math.min(maxByBalance, maxByInventory);
+        double balance = economy.getBalance(player.getUniqueId());
+        int byBalance = (int) Math.floor((balance + 1e-9) / unitPrice);
+        int bySpace = InventoryUtil.getFreeSpace(player, material);
 
-        if (maxSets <= 0) {
-            return TransactionResult.fail(maxByBalance <= 0 ? "not-enough-currency" : "inventory-full");
+        int limitRemaining = Integer.MAX_VALUE;
+        ShopPrice price = findPrice(ShopType.SELL, material);
+        if (price != null && price.hasLimit()) {
+            limitRemaining = plugin.getPriceManager().getRemaining(ShopType.SELL, price);
+            if (limitRemaining <= 0) {
+                return TransactionResult.fail("shop-limit-reached",
+                        "item", material.name().toLowerCase(),
+                        "limit", String.valueOf(price.getLimitAmount()),
+                        "period", (plugin.getPriceManager().effectivePeriod(price) / 3600) + "h");
+            }
         }
 
-        int totalAmount = maxSets * amountPerTrade;
-        double totalCost = maxSets * costPerTrade;
+        int amount = Math.min(byBalance, bySpace);
+        amount = Math.min(amount, limitRemaining);
 
-        if (!balanceManager.withdraw(player.getUniqueId(), totalCost, "System sell max: " + itemType)) {
-            return TransactionResult.fail("not-enough-currency", "amount", balanceManager.getCurrency().format(totalCost));
+        if (amount <= 0) {
+            if (byBalance <= 0) {
+                return TransactionResult.fail("not-enough-currency", "amount", economy.format(unitPrice));
+            }
+            return TransactionResult.fail("inventory-full");
         }
 
-        player.getInventory().addItem(new ItemStack(material, totalAmount));
-        recordTrade(TradeType.SYSTEM_SELL, player.getUniqueId(), player.getName(), null, null, itemType, totalAmount, totalCost);
-
-        return TransactionResult.success("sell-success",
-                "amount", String.valueOf(totalAmount),
-                "item", itemType,
-                "cost", balanceManager.getCurrency().format(totalCost));
+        return systemSell(player, itemType, amount, unitPrice);
     }
 
     // ==================== 玩家市场交易 ====================
 
     public TransactionResult playerTrade(Player buyer, int listingId) {
+        if (!plugin.getFeatures().isEnabled(Feature.PLAYER_MARKET)) {
+            return TransactionResult.fail("feature-disabled", "feature", Feature.PLAYER_MARKET.getDisplayName());
+        }
+
         Optional<PlayerListing> optional;
         try {
             optional = listingDAO.findById(listingId);
@@ -188,45 +269,42 @@ public class TransactionManager {
             return TransactionResult.fail("listing-not-found");
         }
 
-        double price = listing.getPrice();
-        if (!balanceManager.has(buyer.getUniqueId(), price)) {
-            return TransactionResult.fail("not-enough-currency", "amount", balanceManager.getCurrency().format(price));
-        }
-
-        Material material = Material.matchMaterial(listing.getItemType());
+        Material material = ItemUtil.matchMaterial(listing.getItemType());
         if (material == null) {
             return TransactionResult.fail("listing-not-found");
         }
 
-        if (!InventoryUtil.canHold(buyer, material, listing.getItemAmount())) {
+        ItemStack goods = ItemCodec.restore(listing.getItemData(), listing.getItemType(), listing.getItemAmount());
+        if (goods == null) {
+            return TransactionResult.fail("listing-not-found");
+        }
+
+        double price = listing.getPrice();
+        if (!economy.has(buyer.getUniqueId(), price)) {
+            return TransactionResult.fail("not-enough-currency", "amount", economy.format(price));
+        }
+
+        if (!InventoryUtil.canHold(buyer, material, goods.getAmount())) {
             return TransactionResult.fail("inventory-full");
         }
 
-        // 扣买家钱
-        if (!balanceManager.withdraw(buyer.getUniqueId(), price, "Player trade purchase: listing #" + listingId)) {
-            return TransactionResult.fail("not-enough-currency", "amount", balanceManager.getCurrency().format(price));
+        if (!economy.withdraw(buyer.getUniqueId(), price, "Player trade purchase: listing #" + listingId)) {
+            return TransactionResult.fail("not-enough-currency", "amount", economy.format(price));
         }
 
-        // 给买家物品
-        buyer.getInventory().addItem(new ItemStack(material, listing.getItemAmount()));
+        InventoryUtil.giveItems(buyer, goods);
 
-        // 给卖家钱（在线直接到账，离线存信箱）
-        Player seller = Bukkit.getPlayer(listing.getSeller());
-        if (seller != null && seller.isOnline()) {
-            balanceManager.deposit(seller.getUniqueId(), price, "Player trade sale: listing #" + listingId);
-        } else {
-            try {
-                mailboxDAO.depositCurrency(listing.getSeller(), (long) price);
-            } catch (SQLException e) {
-                plugin.getLogger().severe("Failed to deposit seller currency to mailbox: " + e.getMessage());
-            }
-        }
+        // 卖家收入扣除成交税，余额上限剩余部分转入信箱
+        double tax = taxOf(price, "trade.market.sale-tax-percent");
+        double net = Math.max(0, price - tax);
+        double paid = economy.deposit(listing.getSeller(), net, "Player trade sale: listing #" + listingId);
+        deliverRemainder(listing.getSeller(), net - paid, "Player trade sale remainder: listing #" + listingId);
 
         try {
             listingDAO.updateStatus(listing.getId(), ListingStatus.SOLD);
             recordTrade(TradeType.PLAYER_TRADE, buyer.getUniqueId(), buyer.getName(),
                     listing.getSeller(), listing.getSellerName(), listing.getItemType(),
-                    listing.getItemAmount(), price);
+                    listing.getItemAmount(), price, tax);
         } catch (SQLException e) {
             plugin.getLogger().severe("Failed to update listing status: " + e.getMessage());
         }
@@ -237,6 +315,10 @@ public class TransactionManager {
     }
 
     public TransactionResult cancelListing(Player seller, int listingId) {
+        if (!plugin.getFeatures().isEnabled(Feature.PLAYER_MARKET)) {
+            return TransactionResult.fail("feature-disabled", "feature", Feature.PLAYER_MARKET.getDisplayName());
+        }
+
         Optional<PlayerListing> optional;
         try {
             optional = listingDAO.findById(listingId);
@@ -258,32 +340,44 @@ public class TransactionManager {
             return TransactionResult.fail("listing-not-found");
         }
 
-        Material material = Material.matchMaterial(listing.getItemType());
-        if (material != null) {
-            MailboxEntry entry = new MailboxEntry(
-                    seller.getUniqueId(),
-                    MailboxType.ITEM,
-                    listing.getItemType(),
-                    listing.getItemAmount(),
-                    0,
-                    false,
-                    LocalDateTime.now()
-            );
-            try {
-                mailboxDAO.insert(entry);
-                listingDAO.updateStatus(listing.getId(), ListingStatus.CANCELLED);
-            } catch (SQLException e) {
-                plugin.getLogger().severe("Failed to cancel listing: " + e.getMessage());
-                return TransactionResult.fail("listing-not-found");
-            }
+        Material material = ItemUtil.matchMaterial(listing.getItemType());
+        if (material == null) {
+            return TransactionResult.fail("listing-not-found");
+        }
+
+        MailboxEntry entry = new MailboxEntry(
+                seller.getUniqueId(),
+                MailboxType.ITEM,
+                listing.getItemType(),
+                listing.getItemAmount(),
+                listing.getItemData(),
+                0,
+                false,
+                LocalDateTime.now()
+        );
+        try {
+            mailboxDAO.insert(entry);
+            listingDAO.updateStatus(listing.getId(), ListingStatus.CANCELLED);
+        } catch (SQLException e) {
+            plugin.getLogger().severe("Failed to cancel listing: " + e.getMessage());
+            return TransactionResult.fail("listing-not-found");
         }
 
         return TransactionResult.success("listing-cancelled");
     }
 
     public TransactionResult createListing(Player seller, ItemStack item, double price) {
+        if (!plugin.getFeatures().isEnabled(Feature.PLAYER_MARKET)) {
+            return TransactionResult.fail("feature-disabled", "feature", Feature.PLAYER_MARKET.getDisplayName());
+        }
+
         if (item == null || item.getType().isAir()) {
             return TransactionResult.fail("hand-empty");
+        }
+
+        if (!plugin.getConfigManager().getBoolean("trade.market.allow-unstackable", false)
+                && item.getMaxStackSize() == 1) {
+            return TransactionResult.fail("listing-limit-unstackable");
         }
 
         int maxListings = plugin.getConfigManager().getInt("trade.market.max-listings-per-player", 8);
@@ -295,6 +389,8 @@ public class TransactionManager {
             plugin.getLogger().severe("Failed to count listings: " + e.getMessage());
         }
 
+        // 上架不收手续费：只保留成交税（trade.market.sale-tax-percent），
+        // 否则余额为 0 的玩家连挂单都做不到
         String itemType = ItemUtil.getTypeId(item);
         int amount = item.getAmount();
 
@@ -303,6 +399,7 @@ public class TransactionManager {
                 seller.getName(),
                 itemType,
                 amount,
+                ItemCodec.encode(item),
                 price,
                 LocalDateTime.now(),
                 ListingStatus.ACTIVE
@@ -310,23 +407,109 @@ public class TransactionManager {
 
         try {
             listingDAO.insert(listing);
-            item.setAmount(0);
-            seller.getInventory().setItemInMainHand(null);
         } catch (SQLException e) {
             plugin.getLogger().severe("Failed to create listing: " + e.getMessage());
             return TransactionResult.fail("listing-not-found");
         }
 
+        // 挂单代表"整组卖出"：入库成功后才从主手扣除，失败时物品原样留在玩家手上
+        seller.getInventory().setItemInMainHand(null);
+
         return TransactionResult.success("listing-created",
                 "amount", String.valueOf(amount),
                 "item", itemType,
-                "price", balanceManager.getCurrency().format(price));
+                "price", economy.format(price));
+    }
+
+
+    /**
+     * 查找某个物品在指定商店方向上的价格配置。
+     */
+    private ShopPrice findPrice(ShopType shopType, Material material) {
+        return plugin.getPriceManager().find(shopType, itemTypeKey(material)).orElse(null);
+    }
+
+    /**
+     * 物品的小写材质键，用于价格表与限购统计。
+     */
+    private String itemTypeKey(Material material) {
+        return material.getKey().getKey();
+    }
+
+    /**
+     * 因全服限购导致实际交易数量少于请求数量时，给玩家补一条提示。
+     */
+    private void notifyLimited(Player player, Material material, int actual, int requested) {
+        plugin.getMessageManager().send(player, "shop-limit-partial",
+                "item", material.name().toLowerCase(),
+                "amount", String.valueOf(actual),
+                "requested", String.valueOf(requested));
     }
 
     // ==================== 内部方法 ====================
 
+
+    /**
+     * 计算税额（百分比）。
+     */
+    private double taxOf(double amount, String path) {
+        double percent = plugin.getConfigManager().getDouble(path, 0);
+        if (percent <= 0 || amount <= 0) {
+            return 0;
+        }
+        return amount * Math.min(100, percent) / 100.0;
+    }
+
+    /**
+     * 余额上限导致无法入账的部分转入信箱，避免金额蒸发。
+     */
+    private void deliverRemainder(UUID playerUuid, double remainder, String reason) {
+        if (remainder <= 0.000001) {
+            return;
+        }
+        try {
+            mailboxDAO.depositCurrency(playerUuid, remainder);
+        } catch (SQLException e) {
+            plugin.getLogger().severe("Failed to deliver remainder to mailbox: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 记录一次玩家之间的直接交易（/trade 界面成交），用于交易历史与第三方插件监听。
+     *
+     * <p>与市场成交不同，直接交易可能同时涉及多种物品，因此记录里用第一件物品的材质
+     * 作为图标，数量与金额则是两侧的合计值。</p>
+     */
+    public void recordDirectTrade(UUID buyerId, String buyerName,
+                                  UUID sellerId, String sellerName,
+                                  List<ItemStack> buyerItems, List<ItemStack> sellerItems,
+                                  double coins, double tax) {
+        int totalItems = 0;
+        String itemType = null;
+
+        for (List<ItemStack> group : List.of(buyerItems, sellerItems)) {
+            for (ItemStack item : group) {
+                if (item == null || item.getType().isAir()) {
+                    continue;
+                }
+                totalItems += item.getAmount();
+                if (itemType == null) {
+                    itemType = ItemUtil.getTypeId(item);
+                }
+            }
+        }
+
+        // 只交换货币时没有物品可展示，用一个通用材质占位，保证历史界面图标正常
+        if (itemType == null) {
+            itemType = "chest";
+        }
+
+        recordTrade(TradeType.PLAYER_TRADE, buyerId, buyerName, sellerId, sellerName,
+                itemType, totalItems, coins, tax);
+    }
+
     private void recordTrade(TradeType type, UUID buyer, String buyerName, UUID seller, String sellerName,
-                             String itemType, int amount, double price) {
+                             String itemType, int amount, double price, double tax) {
         TradeRecord record = new TradeRecord(
                 type, buyer, buyerName, seller, sellerName,
                 itemType, amount, price, LocalDateTime.now()
@@ -341,14 +524,13 @@ public class TransactionManager {
             }
         });
 
-        // 触发事件
         TradeCompleteEvent event = new TradeCompleteEvent(
                 type, buyer, buyerName, seller, sellerName,
-                itemType, amount, price, 0 // tax = 0 for now
+                itemType, amount, price, tax
         );
         Bukkit.getPluginManager().callEvent(event);
 
         // 通知 API 监听器
-        net.sakurain.mc.easyeconomy.api.EasyEconomyAPI.getInstance().fireTradeCompleteEvent(event);
+        EasyEconomyAPI.getInstance().fireTradeCompleteEvent(event);
     }
 }

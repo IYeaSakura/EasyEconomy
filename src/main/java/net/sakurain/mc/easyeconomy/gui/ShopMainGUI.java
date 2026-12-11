@@ -1,11 +1,15 @@
 package net.sakurain.mc.easyeconomy.gui;
 
+import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+
+import java.util.List;
 
 /**
- * 商店主菜单 GUI。
- * 使用可配置布局。
+ * 商店主菜单。使用可配置布局，被关闭的模块对应条目不会显示。
  */
 public class ShopMainGUI extends ConfigurableGUI {
 
@@ -15,30 +19,28 @@ public class ShopMainGUI extends ConfigurableGUI {
         updateBalanceDisplay();
     }
 
-    /**
-     * 更新余额显示。
-     */
     private void updateBalanceDisplay() {
-        // 找到余额显示 slot 并更新 lore
-        String action = getAction(13); // balance-display slot
-        if ("none".equals(action)) {
-            double balance = plugin.getBalanceManager().getBalance(player.getUniqueId());
-            var item = inventory.getItem(13);
-            if (item != null) {
-                var meta = item.getItemMeta();
-                if (meta != null) {
-                    java.util.List<net.kyori.adventure.text.Component> lore = new java.util.ArrayList<>();
-                    lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent(
-                            "<gray>当前余额: <yellow>" + plugin.getBalanceManager().getCurrency().format(balance)));
-                    meta.lore(lore);
-                    item.setItemMeta(meta);
-                }
-            }
+        ItemStack item = inventory.getItem(13);
+        if (item == null) {
+            return;
+        }
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return;
+        }
+
+        double balance = plugin.getEconomy().getBalance(player.getUniqueId());
+        List<Component> lore = plugin.getMessageManager().guiList("gui.main-menu.items.balance-display.lore",
+                "balance", plugin.getEconomy().format(balance));
+        if (!lore.isEmpty()) {
+            meta.lore(lore);
+            item.setItemMeta(meta);
         }
     }
 
     @Override
     public void onClick(InventoryClickEvent event) {
+        event.setCancelled(true);
         int slot = event.getSlot();
         String action = getAction(slot);
         if (action == null) return;
@@ -49,7 +51,11 @@ public class ShopMainGUI extends ConfigurableGUI {
             case "open:market" -> new ShopPlayerGUI(player, 0).open();
             case "open:mailbox" -> new ShopMailboxGUI(player, 0).open();
             case "open:my-listings" -> new ShopMyListingsGUI(player).open();
+            case "open:history" -> new ShopHistoryGUI(player).open();
             case "close" -> player.closeInventory();
+            default -> {
+                // 装饰槽位
+            }
         }
     }
 }

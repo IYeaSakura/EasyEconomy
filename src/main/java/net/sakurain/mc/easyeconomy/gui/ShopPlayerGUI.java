@@ -1,7 +1,12 @@
 package net.sakurain.mc.easyeconomy.gui;
 
-import net.sakurain.mc.easyeconomy.model.ListingStatus;
+import net.sakurain.mc.easyeconomy.util.ItemUtil;
+import net.kyori.adventure.text.Component;
+import net.sakurain.mc.easyeconomy.EasyEconomy;
+import net.sakurain.mc.easyeconomy.feature.Feature;
 import net.sakurain.mc.easyeconomy.model.PlayerListing;
+import net.sakurain.mc.easyeconomy.util.ItemCodec;
+import net.sakurain.mc.easyeconomy.util.StringUtil;
 import net.sakurain.mc.easyeconomy.util.TimeUtil;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -16,27 +21,27 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 玩家市场 GUI。
- * 支持搜索、排序、分页。
+ * 玩家市场 GUI：浏览、搜索、排序、分页购买其他玩家的挂单。
  */
 public class ShopPlayerGUI extends ConfigurableGUI {
 
     public enum SortType {
-        TIME_NEWEST("最新发布"),
-        TIME_OLDEST("最旧发布"),
-        PRICE_LOWEST("价格最低"),
-        PRICE_HIGHEST("价格最高"),
-        AMOUNT_MOST("数量最多"),
-        AMOUNT_LEAST("数量最少");
+        TIME_NEWEST("time-newest"),
+        TIME_OLDEST("time-oldest"),
+        PRICE_LOWEST("price-lowest"),
+        PRICE_HIGHEST("price-highest"),
+        AMOUNT_MOST("amount-most"),
+        AMOUNT_LEAST("amount-least");
 
-        final String displayName;
+        private final String langKey;
 
-        SortType(String displayName) {
-            this.displayName = displayName;
+        SortType(String langKey) {
+            this.langKey = langKey;
         }
 
-        public String getDisplayName() {
-            return displayName;
+        public String label(EasyEconomy plugin) {
+            String value = plugin.getMessageManager().guiRaw("gui.market-menu.sort." + langKey);
+            return value == null ? langKey : value;
         }
     }
 
@@ -50,8 +55,8 @@ public class ShopPlayerGUI extends ConfigurableGUI {
 
     public ShopPlayerGUI(Player player, int page, SortType sortType, String searchQuery) {
         super(player, "market-menu");
-        this.page = page;
-        this.sortType = sortType;
+        this.page = Math.max(0, page);
+        this.sortType = sortType == null ? SortType.TIME_NEWEST : sortType;
         this.searchQuery = searchQuery;
         loadLayout();
         showListings();
@@ -66,7 +71,6 @@ public class ShopPlayerGUI extends ConfigurableGUI {
             return;
         }
 
-        // 应用搜索过滤
         if (searchQuery != null && !searchQuery.isEmpty()) {
             String query = searchQuery.toLowerCase(Locale.ROOT);
             listings = listings.stream()
@@ -75,12 +79,15 @@ public class ShopPlayerGUI extends ConfigurableGUI {
                     .toList();
         }
 
-        // 应用排序
         listings = sortListings(listings);
 
-        // 显示物品
         int itemsPerPage = 28;
         int start = page * itemsPerPage;
+
+        if (start >= listings.size() && page > 0) {
+            return;
+        }
+
         int end = Math.min(start + itemsPerPage, listings.size());
 
         int slot = 10;
@@ -89,47 +96,55 @@ public class ShopPlayerGUI extends ConfigurableGUI {
             if (slot % 9 == 8) slot += 2;
 
             PlayerListing listing = listings.get(i);
-            Material material = Material.matchMaterial(listing.getItemType());
-            if (material == null) material = Material.BARRIER;
-
-            boolean own = listing.getSeller().equals(player.getUniqueId());
-            int durationHours = plugin.getConfigManager().getInt("trade.market.listing-duration-hours", 24);
-            java.time.LocalDateTime expireTime = listing.getPostTime().plusHours(durationHours);
-
-            List<net.kyori.adventure.text.Component> lore = new ArrayList<>();
-            lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<gray>数量: <yellow>" + listing.getItemAmount()));
-            lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<gray>总价: <yellow>" + plugin.getBalanceManager().getCurrency().format(listing.getPrice())));
-            lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<gray>单价: <yellow>" + plugin.getBalanceManager().getCurrency().format(listing.getPrice() / listing.getItemAmount())));
-            lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<gray>卖家: <yellow>" + listing.getSellerName()));
-            lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<gray>剩余时间: <yellow>" + TimeUtil.formatRemaining(expireTime)));
-            lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent(""));
-            if (own) {
-                lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<red>点击下架"));
-            } else {
-                lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<green>点击购买"));
-            }
-
-            ItemStack item = new ItemStack(material, listing.getItemAmount());
-            ItemMeta meta = item.getItemMeta();
-            if (meta != null) {
-                meta.lore(lore);
-                item.setItemMeta(meta);
-            }
-
-            setItem(slot, item, "listing", listing);
+            setItem(slot, buildListingItem(listing), "listing", listing);
             slot++;
         }
 
-        // 更新分页按钮
         if (page > 0) {
-            setItem(45, createNavItem(Material.ARROW, "<yellow>上一页"), "prev-page", null);
+            setItem(45, createNavItem(Material.ARROW,
+                    text("gui.market-menu.items.previous-page.name", "<yellow>上一页")), "prev-page", null);
         }
         if (end < listings.size()) {
-            setItem(53, createNavItem(Material.ARROW, "<yellow>下一页"), "next-page", null);
+            setItem(53, createNavItem(Material.ARROW,
+                    text("gui.market-menu.items.next-page.name", "<yellow>下一页")), "next-page", null);
         }
 
-        // 更新排序按钮
         updateSortButton();
+    }
+
+    private ItemStack buildListingItem(PlayerListing listing) {
+        Material fallback = ItemUtil.matchMaterial(listing.getItemType());
+        if (fallback == null) fallback = Material.BARRIER;
+
+        ItemStack item = ItemCodec.restore(listing.getItemData(), listing.getItemType(), listing.getItemAmount());
+        if (item == null) {
+            item = new ItemStack(fallback, Math.max(1, Math.min(listing.getItemAmount(), fallback.getMaxStackSize())));
+        } else {
+            item.setAmount(Math.max(1, Math.min(listing.getItemAmount(), item.getMaxStackSize())));
+        }
+
+        int durationHours = plugin.getConfigManager().getInt("trade.market.listing-duration-hours", 24);
+        java.time.LocalDateTime expireTime = listing.getPostTime().plusHours(durationHours);
+
+        boolean own = listing.getSeller().equals(player.getUniqueId());
+
+        // 挂单是整组出售，只显示总价，不显示单价
+        List<Component> lore = new ArrayList<>(plugin.getMessageManager().guiList("gui.market-menu.listing-lore",
+                "amount", String.valueOf(listing.getItemAmount()),
+                "total", plugin.getEconomy().format(listing.getPrice()),
+                "seller", listing.getSellerName(),
+                "time", TimeUtil.formatRemaining(expireTime)));
+        lore.add(StringUtil.toComponent(""));
+        lore.add(StringUtil.toComponent(own
+                ? text("gui.market-menu.click-cancel", "<red>点击下架")
+                : text("gui.market-menu.click-buy", "<green>点击购买")));
+
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.lore(lore);
+            item.setItemMeta(meta);
+        }
+        return item;
     }
 
     private List<PlayerListing> sortListings(List<PlayerListing> listings) {
@@ -156,27 +171,38 @@ public class ShopPlayerGUI extends ConfigurableGUI {
     }
 
     private void updateSortButton() {
-        var item = inventory.getItem(50); // sort slot
-        if (item != null) {
-            var meta = item.getItemMeta();
-            if (meta != null) {
-                List<net.kyori.adventure.text.Component> lore = new ArrayList<>();
-                lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<gray>点击切换排序方式"));
-                lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<gray>当前: <yellow>" + sortType.getDisplayName()));
-                meta.lore(lore);
-                item.setItemMeta(meta);
-            }
+        ItemStack item = inventory.getItem(50);
+        if (item == null) {
+            return;
         }
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return;
+        }
+        List<Component> lore = new ArrayList<>(plugin.getMessageManager().guiList("gui.market-menu.sort-lore",
+                "sort", sortType.label(plugin)));
+        if (lore.isEmpty()) {
+            lore.add(StringUtil.toComponent(text("gui.market-menu.sort-hint", "<gray>点击切换排序方式")));
+            lore.add(StringUtil.toComponent(text("gui.market-menu.sort-current",
+                    "<gray>当前: <yellow>%sort%", "sort", sortType.label(plugin))));
+        }
+        meta.lore(lore);
+        item.setItemMeta(meta);
     }
 
     private ItemStack createNavItem(Material material, String name) {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
-            meta.displayName(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent(name));
+            meta.displayName(StringUtil.toComponent(name));
             item.setItemMeta(meta);
         }
         return item;
+    }
+
+    private String text(String path, String fallback, String... placeholders) {
+        String value = plugin.getMessageManager().guiRaw(path, placeholders);
+        return value == null ? fallback : value;
     }
 
     @Override
@@ -194,17 +220,21 @@ public class ShopPlayerGUI extends ConfigurableGUI {
             }
             case "next-page" -> new ShopPlayerGUI(player, page + 1, sortType, searchQuery).open();
             case "sort" -> {
-                // 循环切换排序方式
                 SortType[] types = SortType.values();
                 SortType next = types[(sortType.ordinal() + 1) % types.length];
                 new ShopPlayerGUI(player, page, next, searchQuery).open();
             }
             case "search" -> {
-                // 提示玩家输入搜索词
-                plugin.getMessageManager().send(player, "no-history"); // TODO: Add search message
+                plugin.getMessageManager().send(player, "market-search-usage");
                 player.closeInventory();
             }
             case "listing" -> {
+                if (!plugin.getFeatures().isEnabled(Feature.PLAYER_MARKET)) {
+                    plugin.getMessageManager().send(player, "feature-disabled",
+                            "feature", Feature.PLAYER_MARKET.getDisplayName());
+                    return;
+                }
+
                 PlayerListing listing = (PlayerListing) getData(slot);
                 if (listing == null) return;
 
@@ -215,6 +245,9 @@ public class ShopPlayerGUI extends ConfigurableGUI {
                 } else {
                     new ShopConfirmGUI(player, listing.getId(), page).open();
                 }
+            }
+            default -> {
+                // 其他动作忽略
             }
         }
     }

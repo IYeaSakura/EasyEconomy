@@ -1,7 +1,12 @@
 package net.sakurain.mc.easyeconomy.gui;
 
+import net.sakurain.mc.easyeconomy.util.ItemUtil;
+import net.kyori.adventure.text.Component;
+import net.sakurain.mc.easyeconomy.feature.Feature;
 import net.sakurain.mc.easyeconomy.model.ListingStatus;
 import net.sakurain.mc.easyeconomy.model.PlayerListing;
+import net.sakurain.mc.easyeconomy.util.ItemCodec;
+import net.sakurain.mc.easyeconomy.util.StringUtil;
 import net.sakurain.mc.easyeconomy.util.TimeUtil;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -14,8 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 我的挂单 GUI。
- * 显示当前玩家的所有挂单，点击可下架。
+ * 我的挂单 GUI：显示当前玩家的活跃挂单，点击可下架。
  */
 public class ShopMyListingsGUI extends ConfigurableGUI {
 
@@ -35,15 +39,23 @@ public class ShopMyListingsGUI extends ConfigurableGUI {
             return;
         }
 
-        // 只显示活跃挂单
         listings = listings.stream()
                 .filter(l -> l.getStatus() == ListingStatus.ACTIVE)
                 .toList();
 
         if (listings.isEmpty()) {
-            setItem(22, createGuiItem(Material.PAPER,
-                    "<gray>暂无挂单",
-                    List.of("<gray>使用 /shop add <价格> 上架物品")), "none", null);
+            List<Component> lore = plugin.getMessageManager().guiList("gui.my-listings-menu.empty-lore");
+            if (lore.isEmpty()) {
+                lore = List.of(StringUtil.toComponent(text("gui.my-listings-menu.empty-hint",
+                        "<gray>使用 /shop add <价格> 上架物品")));
+            }
+            ItemStack empty = createGuiItem(Material.PAPER, text("gui.my-listings-menu.empty", "<gray>暂无挂单"));
+            ItemMeta meta = empty.getItemMeta();
+            if (meta != null) {
+                meta.lore(new ArrayList<>(lore));
+                empty.setItemMeta(meta);
+            }
+            setItem(22, empty, "none", null);
             return;
         }
 
@@ -52,29 +64,37 @@ public class ShopMyListingsGUI extends ConfigurableGUI {
             if (slot >= 44) break;
             if (slot % 9 == 8) slot += 2;
 
-            Material material = Material.matchMaterial(listing.getItemType());
-            if (material == null) material = Material.BARRIER;
-
-            int durationHours = plugin.getConfigManager().getInt("trade.market.listing-duration-hours", 24);
-            java.time.LocalDateTime expireTime = listing.getPostTime().plusHours(durationHours);
-
-            List<net.kyori.adventure.text.Component> lore = new ArrayList<>();
-            lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<gray>数量: <yellow>" + listing.getItemAmount()));
-            lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<gray>价格: <yellow>" + plugin.getBalanceManager().getCurrency().format(listing.getPrice())));
-            lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<gray>剩余时间: <yellow>" + TimeUtil.formatRemaining(expireTime)));
-            lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent(""));
-            lore.add(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent("<red>点击下架"));
-
-            ItemStack item = new ItemStack(material, listing.getItemAmount());
-            ItemMeta meta = item.getItemMeta();
-            if (meta != null) {
-                meta.lore(lore);
-                item.setItemMeta(meta);
-            }
-
-            setItem(slot, item, "cancel-listing", listing);
+            setItem(slot, buildListingItem(listing), "cancel-listing", listing);
             slot++;
         }
+    }
+
+    private ItemStack buildListingItem(PlayerListing listing) {
+        Material fallback = ItemUtil.matchMaterial(listing.getItemType());
+        if (fallback == null) fallback = Material.BARRIER;
+
+        ItemStack item = ItemCodec.restore(listing.getItemData(), listing.getItemType(), listing.getItemAmount());
+        if (item == null) {
+            item = new ItemStack(fallback);
+        }
+        item.setAmount(Math.max(1, Math.min(listing.getItemAmount(), item.getMaxStackSize())));
+
+        int durationHours = plugin.getConfigManager().getInt("trade.market.listing-duration-hours", 24);
+        java.time.LocalDateTime expireTime = listing.getPostTime().plusHours(durationHours);
+
+        List<Component> lore = new ArrayList<>(plugin.getMessageManager().guiList("gui.my-listings-menu.listing-lore",
+                "amount", String.valueOf(listing.getItemAmount()),
+                "price", plugin.getEconomy().format(listing.getPrice()),
+                "time", TimeUtil.formatRemaining(expireTime)));
+        lore.add(StringUtil.toComponent(""));
+        lore.add(StringUtil.toComponent(text("gui.my-listings-menu.click-cancel", "<red>点击下架")));
+
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.lore(lore);
+            item.setItemMeta(meta);
+        }
+        return item;
     }
 
     @Override
@@ -89,6 +109,12 @@ public class ShopMyListingsGUI extends ConfigurableGUI {
         }
 
         if (action.equals("cancel-listing")) {
+            if (!plugin.getFeatures().isEnabled(Feature.PLAYER_MARKET)) {
+                plugin.getMessageManager().send(player, "feature-disabled",
+                        "feature", Feature.PLAYER_MARKET.getDisplayName());
+                return;
+            }
+
             PlayerListing listing = (PlayerListing) getData(slot);
             if (listing == null) return;
 
@@ -100,14 +126,16 @@ public class ShopMyListingsGUI extends ConfigurableGUI {
         }
     }
 
-    private ItemStack createGuiItem(Material material, String name, List<String> lore) {
+    private String text(String path, String fallback, String... placeholders) {
+        String value = plugin.getMessageManager().guiRaw(path, placeholders);
+        return value == null ? fallback : value;
+    }
+
+    private ItemStack createGuiItem(Material material, String name) {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
-            meta.displayName(net.sakurain.mc.easyeconomy.util.StringUtil.toComponent(name));
-            if (!lore.isEmpty()) {
-                meta.lore(lore.stream().map(net.sakurain.mc.easyeconomy.util.StringUtil::toComponent).toList());
-            }
+            meta.displayName(StringUtil.toComponent(name));
             item.setItemMeta(meta);
         }
         return item;

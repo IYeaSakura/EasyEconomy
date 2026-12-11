@@ -17,15 +17,15 @@ public class ShopAPI {
     private static final List<TradeListener> tradeListeners = new ArrayList<>();
 
     public static double getBalance(Player player) {
-        return EasyEconomy.getInstance().getBalanceManager().getBalance(player.getUniqueId());
+        return EasyEconomy.getInstance().getEconomy().getBalance(player.getUniqueId());
     }
 
     public static boolean withdraw(Player player, double amount) {
-        return EasyEconomy.getInstance().getBalanceManager().withdraw(player.getUniqueId(), amount, "API withdraw");
+        return EasyEconomy.getInstance().getEconomy().withdraw(player.getUniqueId(), amount, "API withdraw");
     }
 
     public static double deposit(Player player, double amount) {
-        return EasyEconomy.getInstance().getBalanceManager().deposit(player.getUniqueId(), amount, "API deposit");
+        return EasyEconomy.getInstance().getEconomy().deposit(player.getUniqueId(), amount, "API deposit");
     }
 
     public static void registerTradeListener(TradeListener listener) {
