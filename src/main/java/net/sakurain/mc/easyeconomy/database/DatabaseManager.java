@@ -4,6 +4,8 @@ import net.sakurain.mc.easyeconomy.EasyEconomy;
 import net.sakurain.mc.easyeconomy.database.dao.BalanceDAO;
 import net.sakurain.mc.easyeconomy.database.dao.MailboxDAO;
 import net.sakurain.mc.easyeconomy.database.dao.PlayerListingDAO;
+import net.sakurain.mc.easyeconomy.database.dao.ShopPriceDAO;
+import net.sakurain.mc.easyeconomy.database.dao.ShopTradeLogDAO;
 import net.sakurain.mc.easyeconomy.database.dao.TradeRecordDAO;
 import net.sakurain.mc.easyeconomy.database.impl.MySQLDatabase;
 import net.sakurain.mc.easyeconomy.database.impl.SQLiteDatabase;
@@ -22,6 +24,8 @@ public class DatabaseManager {
     private TradeRecordDAO tradeRecordDAO;
     private MailboxDAO mailboxDAO;
     private BalanceDAO balanceDAO;
+    private ShopPriceDAO shopPriceDAO;
+    private ShopTradeLogDAO shopTradeLogDAO;
 
     public DatabaseManager(EasyEconomy plugin) {
         this.plugin = plugin;
@@ -53,6 +57,8 @@ public class DatabaseManager {
         this.tradeRecordDAO = new TradeRecordDAO(this);
         this.mailboxDAO = new MailboxDAO(this);
         this.balanceDAO = new BalanceDAO(this);
+        this.shopPriceDAO = new ShopPriceDAO(this);
+        this.shopTradeLogDAO = new ShopTradeLogDAO(this);
     }
 
     public Connection getConnection() throws SQLException {
@@ -91,6 +97,20 @@ public class DatabaseManager {
         return balanceDAO;
     }
 
+    /**
+     * 系统商店价格表（单价与全服限购）。
+     */
+    public ShopPriceDAO getShopPriceDAO() {
+        return shopPriceDAO;
+    }
+
+    /**
+     * 系统商店成交流水（用于统计限购用量）。
+     */
+    public ShopTradeLogDAO getShopTradeLogDAO() {
+        return shopTradeLogDAO;
+    }
+
     private void createTables() {
         String listingsSql = """
                 CREATE TABLE IF NOT EXISTS player_listings (
@@ -99,6 +119,7 @@ public class DatabaseManager {
                     seller_name VARCHAR(16) NOT NULL,
                     item_type VARCHAR(64) NOT NULL,
                     item_amount INTEGER NOT NULL,
+                    item_data TEXT,
                     price DOUBLE NOT NULL,
                     post_time TIMESTAMP NOT NULL,
                     status VARCHAR(16) DEFAULT 'ACTIVE'
@@ -127,6 +148,7 @@ public class DatabaseManager {
                     entry_type VARCHAR(16) NOT NULL,
                     item_type VARCHAR(64),
                     item_amount INTEGER,
+                    item_data TEXT,
                     currency_amount DOUBLE,
                     received BOOLEAN DEFAULT FALSE,
                     create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -141,10 +163,40 @@ public class DatabaseManager {
                 );
                 """;
 
+        // 系统商店价格表：单价 + 全服限购（周期内全服可交易数量上限，0 表示不限制）
+        String shopPricesSql = """
+                CREATE TABLE IF NOT EXISTS shop_prices (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    shop_type VARCHAR(8) NOT NULL,
+                    item_type VARCHAR(64) NOT NULL,
+                    unit_price DOUBLE NOT NULL DEFAULT 0,
+                    limit_amount INTEGER NOT NULL DEFAULT 0,
+                    limit_seconds INTEGER NOT NULL DEFAULT 0,
+                    permission VARCHAR(64),
+                    display_name VARCHAR(128),
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (shop_type, item_type)
+                );
+                """;
+
+        // 系统商店成交流水：用于统计限购周期内全服已交易数量
+        String shopLogsSql = """
+                CREATE TABLE IF NOT EXISTS shop_trade_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    player_uuid VARCHAR(36) NOT NULL,
+                    shop_type VARCHAR(8) NOT NULL,
+                    item_type VARCHAR(64) NOT NULL,
+                    amount INTEGER NOT NULL,
+                    trade_time TIMESTAMP NOT NULL
+                );
+                """;
+
         if (type == DatabaseType.MYSQL) {
             listingsSql = listingsSql.replace("AUTOINCREMENT", "AUTO_INCREMENT");
             recordsSql = recordsSql.replace("AUTOINCREMENT", "AUTO_INCREMENT");
             mailboxSql = mailboxSql.replace("AUTOINCREMENT", "AUTO_INCREMENT");
+            shopPricesSql = shopPricesSql.replace("AUTOINCREMENT", "AUTO_INCREMENT");
+            shopLogsSql = shopLogsSql.replace("AUTOINCREMENT", "AUTO_INCREMENT");
             listingsSql = listingsSql.replace("BOOLEAN", "TINYINT(1)");
             mailboxSql = mailboxSql.replace("BOOLEAN", "TINYINT(1)");
         }
@@ -155,10 +207,47 @@ public class DatabaseManager {
             stmt.execute(recordsSql);
             stmt.execute(mailboxSql);
             stmt.execute(balancesSql);
+            stmt.execute(shopPricesSql);
+            stmt.execute(shopLogsSql);
             plugin.getLogger().info("Database tables created/verified.");
         } catch (SQLException e) {
             plugin.getLogger().severe("Failed to create database tables: " + e.getMessage());
             e.printStackTrace();
+        }
+
+        // 旧版本数据库升级：补充 item_data 列，保留完整物品数据
+        addColumnIfMissing("player_listings", "item_data", "TEXT");
+        addColumnIfMissing("mailbox", "item_data", "TEXT");
+        // 外部经济插件模式下用余额快照做排行榜，需要记录玩家名
+        addColumnIfMissing("player_balances", "name", "VARCHAR(16)");
+
+        // 限购统计查询的索引（已存在时忽略）
+        createIndexIfMissing("shop_trade_logs", "idx_shop_logs_lookup",
+                "CREATE INDEX idx_shop_logs_lookup ON shop_trade_logs (shop_type, item_type, trade_time)");
+    }
+
+    /**
+     * 创建索引，索引已存在时数据库会报错，这里直接忽略。
+     */
+    private void createIndexIfMissing(String table, String indexName, String sql) {
+        try (Connection conn = getConnection();
+             java.sql.Statement stmt = conn.createStatement()) {
+            stmt.execute(sql);
+        } catch (SQLException ignored) {
+            // 索引已存在
+        }
+    }
+
+    /**
+     * 为旧表补充字段。列已存在时数据库会报错，这里直接忽略。
+     */
+    private void addColumnIfMissing(String table, String column, String definition) {
+        try (Connection conn = getConnection();
+             java.sql.Statement stmt = conn.createStatement()) {
+            stmt.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+            plugin.getLogger().info("Database migrated: added " + table + "." + column);
+        } catch (SQLException ignored) {
+            // 列已存在
         }
     }
 }
