@@ -1,230 +1,500 @@
-﻿# 系统商店价格配置
-# 支持分类、权限控制、折扣/溢价
-
+# ============================================================
+#  系统商店价格表（生电 / 养老 / 建筑 混合生存服）
+# ============================================================
+#
+#  【这份表是干什么的】
+#  本文件只是「初始价格表」，插件首次启动时导入数据库，之后由
+#  /shop price set|limit|remove|import 管理。改完本文件后执行
+#  /shop price import 即可覆盖导入（会覆盖同名条目，不会删除数据库里多出来的条目）。
+#
+# ------------------------------------------------------------
+#  一、三条铁律（改价前必读，违反任意一条都会毁掉经济）
+# ------------------------------------------------------------
+#  铁律 1：只收购「无法自动化」的东西。
+#    只要某个物品能被农场 / 刷怪塔 / 刷石机 / 村民交易稳定产出，
+#    收购它就是给印钞机接了一根水管。生电服尤其致命：
+#    铁傀儡农场每小时上千铁锭，村民交易无限刷绿宝石。
+#    本表因此**完全不收**：铁/金/铜/煤/红石/青金石、所有农作物、
+#    所有怪物掉落、木头、羊毛、蜂蜜、仙人掌、甘蔗、鸡蛋。
+#
+#  铁律 2：每一项收购都必须带 limit-amount。
+#    限购是最后一道闸。就算某天你判断错了某个物品可以自动化，
+#    全服总支出依然被锁死，最坏情况只是「额度被刷完」，不会通胀。
+#    没有限购的收购项 = 没有上限的货币投放。
+#
+#  铁律 3：系统不卖「进度」。
+#    鞘翅、下界合金、信标、附魔金苹果、不死图腾、潜影盒、龙蛋
+#    一律不出售。这些东西是玩家探索和战斗的目标，商店卖了，
+#    游戏就只剩挂机。
+#    系统卖的是**建材和便利**——让建筑玩家少跑腿，不是让他们跳过游戏。
+#
+# ------------------------------------------------------------
+#  二、价值锚点
+# ------------------------------------------------------------
+#    1 钻石   = 20 币
+#    1 远古残骸（冶炼后）= 30 币
+#    1 石砖   ≈ 0.20 币
+#    1 混凝土 ≈ 0.20 币
+#
+#    换算感觉：
+#      · 高效挖矿 1 小时 ≈ 10~15 钻石 ≈ 200~300 币
+#      · 中型建筑（2000 块）≈ 400 币 ≈ 挖矿 1.5 小时
+#      · 大型建筑（20000 块）≈ 4000 币 ≈ 挖矿 15 小时
+#
+# ------------------------------------------------------------
+#  三、货币循环
+# ------------------------------------------------------------
+#    水龙头（币从哪来）——只有三条，且都有硬上限：
+#      ① 系统收购钻石 / 下界合金碎片（全服日限，见下方 buy 段）
+#      ② 玩家之间的市场与交易（不创造新币，只转移）
+#      ③ 新玩家初始余额 100（config.yml currency.starting-balance）
+#
+#    回收口（币往哪去）：
+#      · 建筑玩家买建材（本表 sell 段，主要回收口）
+#      · EasyTP 的 /buyhome 家上限、/swarp 地标创建与热度
+#      · 玩家市场 5% 成交税
+#
+#    ⚠ 如果你发现玩家赚不到钱，正确的解法是**加日常任务**，
+#      而不是往收购表里加物品。加收购项等于给生电玩家发工资，
+#      而他们本来就不缺资源。
+#
+# ------------------------------------------------------------
+#  四、为什么收购项只有 3 个
+# ------------------------------------------------------------
+#    本表收购清单里只有 diamond / diamond_block / netherite_scrap。
+#    这不是偷懒，是刻意为之——它带来一个很强的性质：
+#
+#      出售清单里没有任何物品能通过合成/熔炼得到钻石或下界合金碎片。
+#
+#    所以「低买高卖」的套利路径在结构上就不存在，不需要逐条验算。
+#    你以后往出售表里加东西时，只要别加钻石、下界合金、远古残骸，
+#    这条性质就永远成立。
+#
+# ------------------------------------------------------------
+#  五、字段说明
+# ------------------------------------------------------------
+#    price          单价（单个物品）。允许小数，建议 config.yml 的
+#                   currency.decimal-places 设为 2。
+#    limit-amount   全服在限购周期内最多能交易的数量，0 或缺省 = 不限制
+#    limit-period   限购周期：30m / 6h / 2d / 1w，缺省用 config.yml 的
+#                   trade.system-shop.default-limit-hours（默认 24 小时）
+#    permission     该物品的访问权限，缺省 = 所有人可用
+#    display-name   自定义显示名，缺省 = 游戏自带名称
+#
+#    界面里图标永远只显示 1 个：左键 = 1 个，右键 = 1 组，中键 = 整个背包。
+#
+#    注意：商店 GUI 是**按本文件的书写顺序**平铺分页的（每页 45 格）。
+#    想调整玩家翻页时看到的分组，直接调整下面各段的先后顺序即可。
+#
+#    版本说明：本表包含 1.21+ 的材质（如 polished_tuff、cherry_log）。
+#    在更老的服务端上，插件会对无法识别的材质打一条警告并跳过，
+#    不影响其余条目。
+# ============================================================
 shops:
-  # ===== 系统收购（玩家卖给系统） =====
+
+  # ==========================================================
+  #  系统收购（玩家把物品卖给系统 → 玩家获得货币）
+  # ==========================================================
+  #  只收「不可再生 + 只能亲手获取」的硬通货。
+  #
+  #  ⚠ 关于 limit-amount 的取值哲学：
+  #    这里的限购**不是**用来限制正常玩家的，而是用来兜住脚本和挂机挖矿的。
+  #    正常玩家一天挖 5000 个钻石是不可能的（那得连续挖 100 小时以上），
+  #    所以额度设成几千、几万，正常玩永远撞不到，但脚本一晚上也刷不爆。
+  #
+  #    真正防刷钱的是「这个物品根本没法自动化」这条判断，
+  #    而不是数量上限。上限只是最后一道保险。
+  #
+  #  理论日投放上限（全服合计）：
+  #    钻石 5000 × 20 = 100,000
+  #    钻石块 500 × 180 = 90,000（≈ 4500 个钻石）
+  #    下界合金碎片 2000 × 30 = 60,000
+  #    合计约 250,000 币/日——但这是「全服所有玩家一天挖 9500 个钻石」才够到的
+  #    天文数字，实际小服日投放通常在几千到几万。
   buy:
-    display-name: "<green>系统收购"
-    icon: EMERALD_BLOCK
-    permission: "easyeconomy.shop.buy"
-    categories:
-      crops:
-        display-name: "<yellow>农作物"
-        icon: WHEAT
-        items:
-          wheat:
-            material: WHEAT
-            amount: 48
-            reward: 1.0
-          carrot:
-            material: CARROT
-            amount: 48
-            reward: 1.0
-          potato:
-            material: POTATO
-            amount: 48
-            reward: 1.0
-          beetroot:
-            material: BEETROOT
-            amount: 48
-            reward: 1.0
-          pumpkin:
-            material: PUMPKIN
-            amount: 32
-            reward: 1.0
-          melon_slice:
-            material: MELON_SLICE
-            amount: 48
-            reward: 1.0
-      minerals:
-        display-name: "<blue>矿物"
-        icon: DIAMOND
-        items:
-          raw_copper:
-            material: RAW_COPPER
-            amount: 48
-            reward: 1.0
-          raw_iron:
-            material: RAW_IRON
-            amount: 32
-            reward: 1.0
-          raw_gold:
-            material: RAW_GOLD
-            amount: 16
-            reward: 1.0
-          coal:
-            material: COAL
-            amount: 64
-            reward: 1.0
-          redstone:
-            material: REDSTONE
-            amount: 48
-            reward: 1.0
-          lapis_lazuli:
-            material: LAPIS_LAZULI
-            amount: 48
-            reward: 1.0
-          emerald:
-            material: EMERALD
-            amount: 16
-            reward: 1.0
-          diamond:
-            material: DIAMOND
-            amount: 1
-            reward: 2.0
-          ancient_debris:
-            material: ANCIENT_DEBRIS
-            amount: 1
-            reward: 8.0
-      rare:
-        display-name: "<light_purple>稀有物品"
-        icon: NETHER_STAR
-        items:
-          heart_of_the_sea:
-            material: HEART_OF_THE_SEA
-            amount: 1
-            reward: 6.0
-          nether_star:
-            material: NETHER_STAR
-            amount: 1
-            reward: 64.0
-      mob_drops:
-        display-name: "<red>怪物掉落物"
-        icon: ROTTEN_FLESH
-        items:
-          rotten_flesh:
-            material: ROTTEN_FLESH
-            amount: 32
-            reward: 1.0
-          bone:
-            material: BONE
-            amount: 24
-            reward: 1.0
-          string:
-            material: STRING
-            amount: 32
-            reward: 1.0
-          spider_eye:
-            material: SPIDER_EYE
-            amount: 24
-            reward: 1.0
-          gunpowder:
-            material: GUNPOWDER
-            amount: 16
-            reward: 1.0
+    items:
 
-  # ===== 系统出售（玩家从系统购买） =====
+      # ---------- 硬通货 ----------
+      # 时运挖矿的主要产出。
+      diamond:
+        price: 20
+        limit-amount: 5000
+        limit-period: 1d
+
+      # 钻石块只是 9 个钻石的打包，价格必须是 9 倍，
+      # 否则「买钻石块拆开卖钻石」就成了套利路径。
+      diamond_block:
+        price: 180
+        limit-amount: 500
+        limit-period: 1d
+
+      # 远古残骸冶炼后的产物。需要手动挖 / 床炸，且不可再生。
+      # 单价高于钻石：获取难度更大，且是下界合金的唯一来源。
+      netherite_scrap:
+        price: 30
+        limit-amount: 2000
+        limit-period: 1d
+
+  # ==========================================================
+  #  系统出售（玩家用货币向系统购买）
+  # ==========================================================
+  #  定位：建筑玩家的材料仓。只卖「加工品」和「便利品」。
+  #
+  #  不卖原料（圆石、泥土、沙子、沙砾、凝灰岩）：
+  #    这些东西玩家自己挖比买划算得多，卖了只是浪费条目。
+  #
+  #  不卖原矿（铁锭、金锭、铜锭、钻石）：
+  #    挖矿是玩家的主要产出，系统卖原矿等于把挖矿收益归零，
+  #    也会让生电玩家的铁/金失去交易价值。
+  #
+  #  价格原则：单价 ≈ 自制成本的 1.3~2 倍。
+  #    低于成本 → 没人自己造，玩家市场死掉；
+  #    高于 2 倍 → 建筑玩家买不起，只能自己挖，商店失去意义。
   sell:
-    display-name: "<blue>系统出售"
-    icon: DIAMOND_BLOCK
-    permission: "easyeconomy.shop.sell"
-    categories:
-      building:
-        display-name: "<gray>建材"
-        icon: OAK_LOG
-        items:
-          oak_log:
-            material: OAK_LOG
-            amount: 16
-            cost: 1.0
-          sand:
-            material: SAND
-            amount: 64
-            cost: 1.0
-      ingots:
-        display-name: "<yellow>矿物锭"
-        icon: IRON_INGOT
-        items:
-          copper_ingot:
-            material: COPPER_INGOT
-            amount: 8
-            cost: 1.0
-          iron_ingot:
-            material: IRON_INGOT
-            amount: 2
-            cost: 1.0
-          gold_ingot:
-            material: GOLD_INGOT
-            amount: 1
-            cost: 1.0
-      resources:
-        display-name: "<aqua>资源"
-        icon: REDSTONE
-        items:
-          redstone:
-            material: REDSTONE
-            amount: 16
-            cost: 1.0
-          lapis_lazuli:
-            material: LAPIS_LAZULI
-            amount: 16
-            cost: 1.0
-          diamond:
-            material: DIAMOND
-            amount: 1
-            cost: 8.0
-          emerald:
-            material: EMERALD
-            amount: 8
-            cost: 1.0
-      nether:
-        display-name: "<red>下界材料"
-        icon: BLAZE_ROD
-        items:
-          netherite_scrap:
-            material: NETHERITE_SCRAP
-            amount: 1
-            cost: 64.0
-          ender_pearl:
-            material: ENDER_PEARL
-            amount: 1
-            cost: 4.0
-          blaze_rod:
-            material: BLAZE_ROD
-            amount: 1
-            cost: 4.0
-          ghast_tear:
-            material: GHAST_TEAR
-            amount: 1
-            cost: 8.0
-      food:
-        display-name: "<green>食物"
-        icon: APPLE
-        items:
-          firework_rocket:
-            material: FIREWORK_ROCKET
-            amount: 4
-            cost: 1.0
-          apple:
-            material: APPLE
-            amount: 1
-            cost: 1.0
-      special:
-        display-name: "<light_purple>特殊物品"
-        icon: TOTEM_OF_UNDYING
-        permission: "easyeconomy.shop.sell.special"
-        items:
-          villager_spawn_egg:
-            material: VILLAGER_SPAWN_EGG
-            amount: 1
-            cost: 256.0
-          totem_of_undying:
-            material: TOTEM_OF_UNDYING
-            amount: 1
-            cost: 128.0
-          ominous_bottle:
-            material: OMINOUS_BOTTLE
-            amount: 1
-            cost: 64.0
+    items:
 
-# ===== 折扣/溢价配置 =====
-# 基于权限组的价格调整
-discounts:
-  vip:
-    permission: "easyeconomy.discount.vip"
-    buy-multiplier: 1.1    # 收购价 ×1.1（VIP 卖得更多）
-    sell-multiplier: 0.9   # 出售价 ×0.9（VIP 买得更便宜）
-  svip:
-    permission: "easyeconomy.discount.svip"
-    buy-multiplier: 1.25
-    sell-multiplier: 0.8
+      # ======================================================
+      #  石与砖
+      # ======================================================
+      stone:
+        price: 0.15
+      smooth_stone:
+        price: 0.20
+      stone_bricks:
+        price: 0.20
+      polished_granite:
+        price: 0.20
+      polished_diorite:
+        price: 0.20
+      polished_andesite:
+        price: 0.20
+      deepslate_bricks:
+        price: 0.22
+      polished_deepslate:
+        price: 0.22
+      deepslate_tiles:
+        price: 0.24
+      blackstone:
+        price: 0.18
+      polished_blackstone:
+        price: 0.22
+      polished_blackstone_bricks:
+        price: 0.24
+      calcite:
+        price: 0.18
+      dripstone_block:
+        price: 0.25
+      bricks:
+        price: 0.30
+      mud_bricks:
+        price: 0.30
+      sandstone:
+        price: 0.18
+      smooth_sandstone:
+        price: 0.22
+      cut_sandstone:
+        price: 0.22
+      red_sandstone:
+        price: 0.18
+      # 石英与海晶石是建筑玩家的高频材料，单价明显更高
+      quartz_block:
+        price: 0.90
+      prismarine:
+        price: 0.55
+      prismarine_bricks:
+        price: 0.60
+      dark_prismarine:
+        price: 0.60
+      purpur_block:
+        price: 0.70
+      # 1.21+ 凝灰岩磨制系列
+      polished_tuff:
+        price: 0.22
+      tuff_bricks:
+        price: 0.24
+
+      # ======================================================
+      #  木材（只卖原木，木板/楼梯/台阶由玩家用木工台自己切）
+      # ======================================================
+      oak_log:
+        price: 0.50
+      spruce_log:
+        price: 0.50
+      birch_log:
+        price: 0.50
+      jungle_log:
+        price: 0.50
+      acacia_log:
+        price: 0.50
+      dark_oak_log:
+        price: 0.50
+      mangrove_log:
+        price: 0.60
+      cherry_log:
+        price: 0.60
+      crimson_stem:
+        price: 0.60
+      warped_stem:
+        price: 0.60
+
+      # ======================================================
+      #  玻璃
+      # ======================================================
+      glass:
+        price: 0.16
+      glass_pane:
+        price: 0.06
+      tinted_glass:
+        price: 0.60
+
+      # ======================================================
+      #  混凝土（16 色，建筑玩家第一刚需）
+      # ======================================================
+      white_concrete:
+        price: 0.20
+      orange_concrete:
+        price: 0.20
+      magenta_concrete:
+        price: 0.20
+      light_blue_concrete:
+        price: 0.20
+      yellow_concrete:
+        price: 0.20
+      lime_concrete:
+        price: 0.20
+      pink_concrete:
+        price: 0.20
+      gray_concrete:
+        price: 0.20
+      light_gray_concrete:
+        price: 0.20
+      cyan_concrete:
+        price: 0.20
+      purple_concrete:
+        price: 0.20
+      blue_concrete:
+        price: 0.20
+      brown_concrete:
+        price: 0.20
+      green_concrete:
+        price: 0.20
+      red_concrete:
+        price: 0.20
+      black_concrete:
+        price: 0.20
+
+      # ======================================================
+      #  陶瓦（17 种，含原色）
+      # ======================================================
+      terracotta:
+        price: 0.20
+      white_terracotta:
+        price: 0.20
+      orange_terracotta:
+        price: 0.20
+      magenta_terracotta:
+        price: 0.20
+      light_blue_terracotta:
+        price: 0.20
+      yellow_terracotta:
+        price: 0.20
+      lime_terracotta:
+        price: 0.20
+      pink_terracotta:
+        price: 0.20
+      gray_terracotta:
+        price: 0.20
+      light_gray_terracotta:
+        price: 0.20
+      cyan_terracotta:
+        price: 0.20
+      purple_terracotta:
+        price: 0.20
+      blue_terracotta:
+        price: 0.20
+      brown_terracotta:
+        price: 0.20
+      green_terracotta:
+        price: 0.20
+      red_terracotta:
+        price: 0.20
+      black_terracotta:
+        price: 0.20
+
+      # ======================================================
+      #  光源
+      # ======================================================
+      torch:
+        price: 0.10
+      lantern:
+        price: 0.55
+      soul_lantern:
+        price: 0.60
+      glowstone:
+        price: 0.50
+      sea_lantern:
+        price: 0.80
+      shroomlight:
+        price: 0.70
+      end_rod:
+        price: 0.70
+      candle:
+        price: 0.30
+      jack_o_lantern:
+        price: 0.40
+      redstone_lamp:
+        price: 1.60
+
+      # ======================================================
+      #  装饰
+      # ======================================================
+      flower_pot:
+        price: 0.30
+      painting:
+        price: 0.40
+      item_frame:
+        price: 0.30
+      glow_item_frame:
+        price: 0.50
+      armor_stand:
+        price: 0.60
+      bookshelf:
+        price: 0.90
+      chiseled_bookshelf:
+        price: 0.95
+      ladder:
+        price: 0.25
+      scaffolding:
+        price: 0.15
+      chain:
+        price: 0.55
+      iron_bars:
+        price: 0.60
+      iron_door:
+        price: 1.10
+      iron_trapdoor:
+        price: 1.10
+      lily_pad:
+        price: 0.15
+      vine:
+        price: 0.10
+      moss_block:
+        price: 0.20
+      azalea:
+        price: 0.30
+      flowering_azalea:
+        price: 0.35
+      big_dripleaf:
+        price: 0.40
+      glow_lichen:
+        price: 0.25
+      sea_pickle:
+        price: 0.40
+      # 珊瑚块：建筑造景用，五种活珊瑚
+      tube_coral_block:
+        price: 0.70
+      brain_coral_block:
+        price: 0.70
+      bubble_coral_block:
+        price: 0.70
+      fire_coral_block:
+        price: 0.70
+      horn_coral_block:
+        price: 0.70
+      # 垂滴叶 / 孢子花：繁茂洞穴装饰，采集麻烦，定价偏高
+      spore_blossom:
+        price: 1.20
+
+      # ======================================================
+      #  工作站与容器
+      # ======================================================
+      crafting_table:
+        price: 0.20
+      furnace:
+        price: 0.60
+      blast_furnace:
+        price: 1.20
+      smoker:
+        price: 0.70
+      stonecutter:
+        price: 0.60
+      smithing_table:
+        price: 1.20
+      grindstone:
+        price: 1.30
+      chest:
+        price: 0.35
+      barrel:
+        price: 0.45
+      # 漏斗是生电核心元件，定价按材料成本 × 2，自制更划算
+      hopper:
+        price: 2.20
+      # 铁砧是消耗品，建筑与修理刚需；按 31 铁锭的便利价定
+      anvil:
+        price: 8.00
+      # 附魔台是一次性工具，不构成「卖进度」
+      enchanting_table:
+        price: 6.00
+
+      # ======================================================
+      #  工具与便利
+      # ======================================================
+      bucket:
+        price: 1.20
+      water_bucket:
+        price: 1.30
+      lava_bucket:
+        price: 1.40
+      shears:
+        price: 0.80
+      flint_and_steel:
+        price: 0.60
+      lead:
+        price: 0.70
+      name_tag:
+        price: 3.00
+      saddle:
+        price: 5.00
+      oak_boat:
+        price: 0.60
+      spruce_boat:
+        price: 0.60
+      birch_boat:
+        price: 0.60
+      jungle_boat:
+        price: 0.60
+      acacia_boat:
+        price: 0.60
+      dark_oak_boat:
+        price: 0.60
+      minecart:
+        price: 1.50
+      rail:
+        price: 0.70
+      powered_rail:
+        price: 1.80
+      lightning_rod:
+        price: 1.30
+
+      # ======================================================
+      #  红石元件（应急购买，定价刻意偏高）
+      # ======================================================
+      #  这些是生电玩家的看家本领。系统卖它们只为「建筑玩家的机械门
+      #  缺一个活塞」这类应急场景，价格定在材料成本的 3 倍左右，
+      #  让自制永远是更划算的选择。生电玩家不会买，建筑玩家偶尔买。
+      piston:
+        price: 1.30
+      sticky_piston:
+        price: 1.60
+      observer:
+        price: 1.80
+      repeater:
+        price: 1.20
+      comparator:
+        price: 1.80
+      dropper:
+        price: 1.40
+      dispenser:
+        price: 1.60
+      daylight_detector:
+        price: 1.40
