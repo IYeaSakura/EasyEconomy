@@ -1,0 +1,581 @@
+# EasyEconomy 英文文案（English language file）
+# 语法：MiniMessage；占位符使用 %名称%，例如 %balance%、%player%、%amount%
+
+messages:
+  prefix: "<gold>[Economy] <reset>"
+  no-permission: "<red>You don't have permission to do that."
+  player-only: "<red>This command can only be used by a player."
+  reload-success: "<green>Configuration reloaded."
+  invalid-amount: "<red>Please enter a valid amount."
+  invalid-player: "<red>That player is not online."
+  invalid-price: "<red>Please enter a valid price."
+  invalid-limit: "<red>Please enter a valid amount."
+  invalid-period: "<red>Unknown limit period: <yellow>%input%<red>! Use 30m / 6h / 2d / 1w."
+  hand-empty: "<red>You must hold an item in your main hand."
+  feature-disabled: "<red>%feature% is disabled on this server."
+  feature-names:
+    system-buy: "Selling to the server"
+    system-sell: "Buying from the server"
+    player-market: "Player market"
+    player-trade: "Player trade"
+    mailbox: "Mailbox"
+    trade-history: "Trade history"
+    balance-top: "Balance top"
+    pay: "Payments"
+
+  balance-self: "<green>Your balance: <yellow>%balance%"
+  balance-other: "<green>%player%'s balance: <yellow>%balance%"
+  balance-top-header: "<gold>===== Richest players ====="
+  balance-top-entry: "<yellow>#%rank% <gray>%player%: <gold>%balance%"
+  balance-top-empty: "<gray>No balance data yet."
+  balance-top-unavailable: "<red>The balance top is unavailable while an external economy plugin is in use."
+  balance-top-vault-note: "<gray>(Ranked from the <yellow>%provider% <gray>balance snapshot tracked by this server)"
+
+  pay-success: "<green>Sent <yellow>%amount% <green>to <yellow>%player%"
+  pay-received: "<green>Received <yellow>+%amount% <green>from <yellow>%from%"
+  pay-self: "<red>You can't pay yourself."
+  pay-insufficient: "<red>Not enough money. You need <yellow>%amount%"
+  pay-target-full: "<red>%player% has reached the balance limit and can't receive this payment."
+
+  trade-request-sent: "<green>Trade request sent to <yellow>%player%"
+  trade-request-received: "<yellow>%player% <green>wants to trade. Use <yellow>/trade accept <green>or <yellow>/trade deny"
+  trade-accepted: "<green>Trade accepted. Opening the trade window..."
+  trade-denied: "<red>The trade request was denied."
+  trade-timeout: "<red>The trade request timed out."
+  trade-cancelled: "<red>The trade was cancelled."
+  trade-success: "<green>Trade complete! <gray>Tax: <yellow>%amount%"
+  trade-success-free: "<green>Trade complete!"
+  trade-insufficient-balance: "<red>Not enough money to complete the trade."
+  trade-inventory-full: "<red>Not enough inventory space to complete the trade."
+  trade-self: "<red>You can't trade with yourself."
+  trade-self-no-permission: "<red>You don't have permission to self-trade!"
+  trade-self-started: "<yellow>Self-trade mode enabled (for testing); both sides accept items"
+  trade-self-success: "<green>Self-trade complete! Tax charged: <yellow>%amount%"
+  trade-self-success-free: "<green>Self-trade complete!"
+  trade-aborted: "<red>The trade was aborted!"
+  trade-rejected: "<red>The other player rejected the trade."
+  trade-empty: "<red>Neither side offered items or money, the trade cannot go through!"
+  trade-countdown-running: "<red>The countdown is running, you can't get ready again!"
+  trade-balance-limit: "<red>You cannot offer more than your balance (max <yellow>%amount%<red>)"
+  trade-pending-outgoing: "<red>You already have a pending trade request."
+  trade-pending-target: "<red>That player already has a pending trade request."
+  trade-busy: "<red>You or the other player is already trading."
+  trade-too-far: "<red>You are too far away to trade."
+  trade-no-request: "<red>There is no pending trade request."
+  trade-no-session: "<red>There is no active trade."
+
+  buy-success: "<green>Sold <yellow>%amount% <green>x <yellow>%item% <green>for <yellow>%reward%"
+  sell-success: "<green>Bought <yellow>%amount% <green>x <yellow>%item% <green>for <yellow>%cost%"
+  not-enough-items: "<red>Not enough items. You need <yellow>%amount%"
+  not-enough-currency: "<red>Not enough money. You need <yellow>%amount%"
+  inventory-full: "<red>Your inventory is full."
+  shop-limit-reached: "<red><yellow>%item% <red>has reached the server-wide limit (<yellow>%limit% <red>per <yellow>%period%<red>). Trading is paused."
+  shop-limit-partial: "<yellow>Server-wide limit applied: traded <yellow>%amount% <yellow>x <yellow>%item%<yellow> (requested %requested%)."
+
+  # Price management (/shop price)
+  price-usage: "<red>Usage:\n<yellow>/shop price gui\n<yellow>/shop price set buy|sell price [limit] [period]\n<yellow>/shop price limit buy|sell limit [period]\n<yellow>/shop price remove buy|sell\n<yellow>/shop price permission buy|sell permission\n<yellow>/shop price info\n<yellow>/shop price list [buy|sell] [page]\n<yellow>/shop price import"
+  price-set-success: "<green>Set the <yellow>%type% <green>unit price of <yellow>%item% <green>to <yellow>%price%<green>, limit: <yellow>%limit%"
+  price-limit-success: "<green>Updated the <yellow>%type% <green>limit of <yellow>%item%<green>: <yellow>%limit%"
+  price-removed: "<green>Removed <yellow>%item% <green>from <yellow>%type%."
+  price-not-found: "<red><yellow>%item% <red>is not in the <yellow>%type% <red>price list."
+  price-save-failed: "<red>Could not save the price, check the server log."
+  price-permission-success: "<green>Set the permission of <yellow>%item% <green>(<yellow>%type%) to <yellow>%permission%"
+  price-permission-cleared: "<green>Cleared the permission of <yellow>%item% <green> in both shops."
+  price-import-success: "<green>Imported <yellow>%count% <green>prices from prices.yml."
+  price-import-empty: "<red>prices.yml does not contain any importable price."
+  price-list-header: "<gold>=== %type% price list (page %page%/%pages%, %count% entries) ==="
+  price-list-entry: "<gray>- <yellow>%item% <gray>price <green>%price% <gray>limit <yellow>%limit% <gray>permission <yellow>%permission%"
+  price-list-empty: "<gray>The %type% price list is empty."
+  price-info-header: "<gold>=== Price settings for %item% ==="
+  price-info-entry: "<gray>- <yellow>%type% <gray>price <green>%price% <gray>limit <yellow>%limit% <gray>permission <yellow>%permission%"
+  price-info-none: "<gray>- <yellow>%type% <gray>not configured"
+  price-limit-unlimited: "unlimited"
+  price-limit-value: "%limit% per %period%"
+  price-import-confirm: "<yellow>Click 'Re-import from prices.yml' again to overwrite the price table."
+  price-copied: "<green>Copied the current settings of <yellow>%item% <green>to <yellow>%type%<green>."
+  price-change-hint: "<green>Changed the price of <yellow>%item% <green>to <yellow>%price%<green>. Save it with the buttons below."
+  price-prompt-price: "<yellow>Type the new unit price in chat (current <yellow>%current%<yellow>), type <yellow>cancel <yellow>to abort."
+  price-prompt-permission: "<yellow>Type the permission node in chat (current <yellow>%current%<yellow>), type <yellow>- <yellow>to clear, <yellow>cancel <yellow>to abort."
+  price-prompt-cancelled: "<gray>Input cancelled."
+  price-prompt-limit: "<yellow>Type the limit amount in chat (current <yellow>%current%<yellow>), type <yellow>0 <yellow>for unlimited, type <yellow>cancel <yellow>to abort."
+  price-below-minimum: "<red>The minimum price is <yellow>%min%<red>."
+
+  listing-created: "<green>Listed <yellow>%amount% <green>x <yellow>%item% <green>for <yellow>%price%"
+  listing-cancelled: "<green>Listing cancelled and returned to your mailbox."
+  listing-purchased: "<green>Bought <yellow>%item% <green>from <yellow>%seller%"
+  listing-expired: "<yellow>Your listing expired and the items were returned to your mailbox."
+  listing-not-found: "<red>That listing no longer exists."
+  max-listings: "<red>You have reached the maximum of %max% listings."
+  cannot-buy-self: "<red>You can't buy your own listing."
+  not-your-listing: "<red>That is not your listing."
+  listing-limit-unstackable: "<red>Unstackable items can't be listed on this server."
+  market-search-usage: "<yellow>Use <white>/shop market <keyword><yellow> to search items or sellers."
+
+  mailbox-notify: "<yellow>You have unclaimed mailbox items. Use /shop mailbox to view them."
+  mailbox-receive: "<green>Claimed successfully."
+  mailbox-partial: "<yellow>Your balance is full, the remaining amount stays in your mailbox."
+  mailbox-claim-failed: "<red>Could not claim: your balance is full."
+  mailbox-item-broken: "<red>This item data is corrupted. Please contact an administrator."
+
+  no-history: "<gray>No trade history yet."
+
+gui:
+  common:
+    unknown-player: "Unknown"
+
+  shop:
+    buy-hint:
+      - "<gray>Unit price: <yellow>%price%"
+      - ""
+      - "<green>Left click to sell 1"
+      - "<green>Right click to sell 1 stack"
+      - "<green>Middle click to sell everything in your inventory"
+    sell-hint:
+      - "<gray>Unit price: <yellow>%price%"
+      - ""
+      - "<green>Left click to buy 1"
+      - "<green>Right click to buy 1 stack"
+      - "<green>Middle click to buy as many as possible"
+    limit-remaining:
+      - "<gray>Server limit: <yellow>%used%<gray>/<yellow>%limit% <gray>(per %period%)"
+
+  main-menu:
+    title: "<gold>Server Shop"
+    items:
+      balance-display:
+        name: "<gold>My balance"
+        lore:
+          - "<gray>Balance: <yellow>%balance%"
+      system-buy:
+        name: "<green>Sell to server"
+        lore:
+          - "<gray>Sell your items for money"
+      system-sell:
+        name: "<blue>Buy from server"
+        lore:
+          - "<gray>Buy items with money"
+      player-market:
+        name: "<yellow>Player market"
+        lore:
+          - "<gray>Browse listings from other players"
+      history:
+        name: "<aqua>Trade history"
+        lore:
+          - "<gray>Review your recent trades"
+      mailbox:
+        name: "<light_purple>Mailbox"
+        lore:
+          - "<gray>Claim offline income and returned items"
+      my-listings:
+        name: "<aqua>My listings"
+        lore:
+          - "<gray>View and manage your listings"
+      close:
+        name: "<red>Close"
+
+  buy-menu:
+    title: "<green>Sell to server"
+    items:
+      previous-page:
+        name: "<yellow>Previous page"
+      next-page:
+        name: "<yellow>Next page"
+      back:
+        name: "<red>Back"
+
+  sell-menu:
+    title: "<blue>Buy from server"
+    items:
+      previous-page:
+        name: "<yellow>Previous page"
+      next-page:
+        name: "<yellow>Next page"
+      back:
+        name: "<red>Back"
+
+  market-menu:
+    title: "<yellow>Player market"
+    items:
+      previous-page:
+        name: "<yellow>Previous page"
+      next-page:
+        name: "<yellow>Next page"
+      search:
+        name: "<yellow>Search"
+        lore:
+          - "<gray>Use /shop market <keyword> to search"
+      sort:
+        name: "<yellow>Sort"
+      back:
+        name: "<red>Back"
+    sort:
+      time-newest: "Newest first"
+      time-oldest: "Oldest first"
+      price-lowest: "Cheapest first"
+      price-highest: "Most expensive first"
+      amount-most: "Largest amount first"
+      amount-least: "Smallest amount first"
+    listing-lore:
+      - "<gray>Amount: <yellow>%amount%"
+      - "<gray>Total: <yellow>%total%"
+      - "<gray>Seller: <yellow>%seller%"
+      - "<gray>Expires in: <yellow>%time%"
+    sort-lore:
+      - "<gray>Click to change the sort order"
+      - "<gray>Current: <yellow>%sort%"
+    sort-hint: "<gray>Click to change the sort order"
+    sort-current: "<gray>Current: <yellow>%sort%"
+    click-buy: "<green>Click to buy"
+    click-cancel: "<red>Click to cancel"
+
+  my-listings-menu:
+    title: "<aqua>My listings"
+    items:
+      back:
+        name: "<red>Back"
+    empty: "<gray>No active listings"
+    empty-hint: "<gray>Use /shop add <price> to list an item"
+    empty-lore:
+      - "<gray>Use /shop add <price> to list an item"
+    listing-lore:
+      - "<gray>Amount: <yellow>%amount%"
+      - "<gray>Price: <yellow>%price%"
+      - "<gray>Expires in: <yellow>%time%"
+    click-cancel: "<red>Click to cancel"
+
+  confirm-menu:
+    title: "<yellow>Confirm purchase"
+    items:
+      confirm:
+        name: "<green>Confirm"
+      cancel:
+        name: "<red>Cancel"
+      back:
+        name: "<red>Back"
+    listing-lore:
+      - "<gray>Amount: <yellow>%amount%"
+      - "<gray>Total: <yellow>%total%"
+      - "<gray>Seller: <yellow>%seller%"
+      - "<gray>Expires in: <yellow>%time%"
+    missing: "<red>This listing is no longer available"
+
+  mailbox-menu:
+    title: "<light_purple>Mailbox"
+    items:
+      previous-page:
+        name: "<yellow>Previous page"
+      next-page:
+        name: "<yellow>Next page"
+      back:
+        name: "<red>Back"
+    empty: "<gray>Your mailbox is empty"
+    currency-item: "<gold>Money"
+    currency-lore:
+      - "<gray>Type: currency"
+      - "<gray>Amount: <yellow>%amount%"
+      - "<green>Click to claim"
+    item-lore:
+      - "<gray>Type: item"
+      - "<gray>Amount: <yellow>%amount%"
+      - "<green>Click to claim"
+    click-claim: "<green>Click to claim"
+
+  history-menu:
+    title: "<aqua>Trade history"
+    items:
+      back:
+        name: "<red>Back"
+    empty: "<gray>No trade history yet"
+    type:
+      system-buy: "Sold to server"
+      system-sell: "Bought from server"
+      player-trade: "Player trade"
+    record-lore:
+      - "<gray>Type: <yellow>%type%"
+      - "<gray>Item: <yellow>%item%"
+      - "<gray>Amount: <yellow>%amount%"
+      - "<gray>Price: <yellow>%price%"
+    buyer: "<gray>Buyer: <yellow>%player%"
+    seller: "<gray>Seller: <yellow>%player%"
+    time: "<gray>Time: <yellow>%time%"
+
+  trade-menu:
+    title: "<yellow>Player trade"
+    title-self: "<yellow>Self trade (testing)"
+    border: " "
+    card-mine: "<green>%player%"
+    card-theirs: "<red>%player%"
+    card-balance: "<gray>Balance: <white>%amount%"
+    card-offer: "<gray>Offer: <white>%amount%"
+    card-status: "<gray>Status: <white>%status%"
+    coin-nugget: "<yellow>Nugget <gray>· <white>%value%"
+    coin-ingot: "<yellow>Ingot <gray>· <white>%value%"
+    coin-block: "<yellow>Block <gray>· <white>%value%"
+    coin-unit: "<gray>Per step: <white>%value% <gray>%currency%"
+    coin-hint:
+      - "<gray>Left click <white>+1 <gray>step, right click <white>-1 <gray>step"
+      - "<gray>Shift click uses <white>10x"
+      - "<gray>You cannot offer more than your balance"
+    offer-own: "<green>Your offer <gray>· <white>%amount%"
+    offer-own-empty: "<gray>You have not offered money yet"
+    offer-their: "<green>Their offer <gray>· <white>%amount%"
+    offer-their-empty: "<gray>No offer yet"
+    offer-empty-note: "<gray>They have not put in any money"
+    your-balance: "<gold>Balance: <white>%amount%"
+    your-offer: "<gold>Your offer: <white>%amount%"
+    after-balance: "<green>Balance after trade: <white>%amount%"
+    after-balance-note: "<gray>(only the money you pay out)"
+    their-coin-note: "<gray>%player% is offering money"
+    their-balance: "<gold>Their balance: <white>%amount%"
+    their-offer: "<gold>Their offer: <white>%amount%"
+    ready: "<yellow>Click when you are ready"
+    ready-done: "<green>Ready"
+    ready-toggle-off: "<gray>Click again to cancel ready"
+    accept-trade: "<yellow>Click to accept the trade"
+    accepted: "<green>Trade accepted"
+    accept-lore:
+      - "<gray>Click to accept this trade"
+      - "<gray>Both sides ready starts a 5 second countdown"
+    ready-lore:
+      - "<gray>Click after preparing your money and items"
+      - "<gray>Put your items on the left, their items are on the right"
+      - "<gray>Three money steps: <yellow>nugget 1<gray>, <yellow>ingot 1000<gray>, <yellow>block 100000"
+      - "<gray>Left click adds one step, right click removes one"
+      - "<gray><white>Shift <gray>click uses 10x"
+      - "<gray>You cannot offer more than your balance"
+      - "<gray>Both players ready starts a 5 second countdown"
+    ready-status-theirs-yes: "<green>They are ready"
+    ready-status-theirs-no: "<red>They are not ready"
+    cancel-trade: "<red>Cancel the trade"
+    cancel-trade-lore:
+      - "<gray>Click to cancel this trade right away"
+      - "<gray>Both windows close and items are returned"
+    waiting: "<gray>Waiting for both players to be ready"
+    ready-status:
+      - "<gray>You: %me%"
+      - "<gray>Other: %other%"
+    ready-yes: "<green>ready"
+    ready-no: "<gray>not ready"
+    countdown: "<yellow>The trade completes in <white>%time% <yellow>seconds"
+    countdown-lore:
+      - "<gray>The trade completes automatically"
+      - "<gray>Either side can abort at any time"
+  price-admin:
+    title: "<dark_green>System Shop - Price Manager"
+    filler: " "
+    main:
+      stats: "<gold>Price table overview"
+      stats-lore:
+        - "<gray>System buy: <green>%buy% <gray>items"
+        - "<gray>System sell: <blue>%sell% <gray>items"
+        - ""
+        - "<gray>Pick a button below to start"
+      buy: "<green>System Buy"
+      buy-lore:
+        - "<gray>The price the system pays when players sell items"
+        - "<gray>Currently <green>%count% <gray>items"
+        - ""
+        - "<green>Click to open the list (edit / remove)"
+      sell: "<blue>System Sell"
+      sell-lore:
+        - "<gray>The price the system charges when players buy items"
+        - "<gray>Currently <blue>%count% <gray>items"
+        - ""
+        - "<green>Click to open the list (edit / remove)"
+      held: "<gold>Held item - %item%"
+      held-lore:
+        - "<gray>Main hand: <white>%item%"
+        - "<gray>Change the price and the limit right here"
+        - "<gray>Then use the buttons below to publish it"
+        - ""
+        - "<green>Click to open the editor"
+      held-empty: "<gold>Held item"
+      held-empty-lore:
+        - "<gray>Your main hand is empty"
+        - "<gray>Hold an item first, then click here"
+      help: "<aqua>How to use"
+      help-lore:
+        - "<gray>1. Click 'System Buy' or 'System Sell' to open the list"
+        - "<gray>2. <green>Left click<gray> to edit, <red>right click<gray> to remove"
+        - "<gray>3. Hold an item and click 'Held item' to price it"
+        - ""
+        - "<gray>Commands still work:"
+        - "<yellow>/shop price set buy|sell <price>"
+        - "<yellow>/shop price list buy|sell"
+      import: "<yellow>Re-import from prices.yml"
+      import-lore:
+        - "<gray>Overwrite the database price table with the file"
+        - "<gray><red>This overwrites existing prices and limits"
+        - ""
+        - "<yellow>Click twice to confirm"
+      import-confirm: "<red>Confirm overwrite? Click again"
+      import-confirm-lore:
+        - "<red>Clicking overwrites every price with prices.yml"
+        - "<gray>Click anything else to cancel"
+      close: "<red>Close"
+      close-lore:
+        - "<gray>Close this window"
+      back-title: "<yellow>Back to main menu"
+    list:
+      title: "%type% - Price table"
+      header: "<gold>Price table"
+      header-lore:
+        - "<gray>Current shop: <white>%type%"
+        - "<gray><green>Left click<gray> to edit, <red>right click<gray> to remove"
+        - "<gray>Items are sorted by name for easy searching"
+      stats: "<gold><yellow>%count% <gold>items in total"
+      stats-lore:
+        - "<gray>Click an item to open the editor"
+      add-held: "<green>Add held item"
+      add-held-lore:
+        - "<gray>Add the item in your main hand to <white>%type%"
+        - "<gray>Use the buttons below to publish it"
+      entry-lore:
+        - "<gray>Item: <white>%item%"
+        - "<gray>Unit price: <yellow>%price% <gray>%currency%"
+        - "<gray>Global limit: <yellow>%limit%"
+        - "<gray>Permission: <yellow>%permission%"
+        - ""
+        - "<green>Left click to edit<gray>, <red>right click to remove"
+      unlimited: "unlimited"
+      limit-value: "%limit% per %period%"
+      no-permission: "everyone"
+      back: "<yellow>Back to main menu"
+      prev-page: "<yellow>Previous page"
+      next-page: "<yellow>Next page"
+      page-info: "<yellow>Page <white>%page%<yellow>/<white>%pages%"
+      help: "<aqua>How to use"
+      help-lore:
+        - "<gray><green>Left click<gray> to edit, <red>right click<gray> to remove"
+        - "<gray>The button on the right adds your held item"
+        - "<gray>The arrows at the bottom change the page"
+    edit:
+      title: "<gold>Edit price - %item%"
+      item-card: "<gold>Editing: <white>%item%"
+      item-lore:
+        - "<gray>Unit price: <yellow>%price% <gray>%currency%"
+        - "<gray>Global limit: <yellow>%limit%"
+        - "<gray>Permission: <yellow>%permission%"
+        - ""
+        - "<gray>Press a button below to <green>save"
+      buy-card: "<green>System Buy"
+      buy-card-lore:
+        - "<gray>Unit price: <yellow>%price% <gray>%currency%"
+        - "<gray>Limit: <yellow>%limit%"
+        - "<gray>Permission: <yellow>%permission%"
+      buy-card-empty:
+        - "<gray>This item is <red>not<gray> in System Buy yet"
+        - "<gray>Use the green button below to publish it"
+      sell-card: "<blue>System Sell"
+      sell-card-lore:
+        - "<gray>Unit price: <yellow>%price% <gray>%currency%"
+        - "<gray>Limit: <yellow>%limit%"
+        - "<gray>Permission: <yellow>%permission%"
+      sell-card-empty:
+        - "<gray>This item is <red>not<gray> in System Sell yet"
+        - "<gray>Use the blue button below to publish it"
+      input-price: "<gold>Type an exact price"
+      input-price-lore:
+        - "<gray>Current price: <yellow>%price%"
+        - ""
+        - "<gray>Click, then type the number in <white>chat"
+        - "<gray>For example <yellow>0.35<gray>, <yellow>12<gray>, <yellow>1000"
+        - "<gray>Type <yellow>cancel<gray> to abort"
+      div2: "<aqua>Halve the price"
+      div2-lore:
+        - "<gray>Divide the current price by 2"
+        - "<gray>Example: <yellow>10 <gray>-> <yellow>5"
+      times2: "<#ff9d3c>Double the price"
+      times2-lore:
+        - "<gray>Multiply the current price by 2"
+        - "<gray>Example: <yellow>5 <gray>-> <yellow>10"
+      minus-lore:
+        - "<gray>Price <yellow>- %value%"
+        - "<gray>Right click to reverse"
+      plus-lore:
+        - "<gray>Price <yellow>+ %value%"
+        - "<gray>Right click to reverse"
+      minus-10: "<red>-10"
+      minus-1: "<red>-1"
+      minus-01: "<red>-0.1"
+      plus-01: "<green>+0.1"
+      plus-1: "<green>+1"
+      plus-10: "<green>+10"
+      limit-on: "<green>Global limit: enabled"
+      limit-on-lore:
+        - "<gray>Click to disable the limit"
+      limit-off: "<gray>Global limit: disabled"
+      limit-off-lore:
+        - "<gray>Click to enable it (default cap of 64)"
+      limit-minus-lore:
+        - "<gray>Cap <yellow>- %value%"
+        - "<gray>Right click to reverse"
+      limit-plus-lore:
+        - "<gray>Cap <yellow>+ %value%"
+        - "<gray>Right click to reverse"
+      limit-minus-10: "<red>Cap -10"
+      limit-minus-1: "<red>Cap -1"
+      limit-plus-1: "<green>Cap +1"
+      limit-plus-10: "<green>Cap +10"
+      input-limit: "<gold>Type the limit amount"
+      input-limit-lore:
+        - "<gray>Current cap: <yellow>%limit% <gray>items"
+        - ""
+        - "<gray>Click, then type the number in <white>chat"
+        - "<gray>For example <yellow>10000<gray> or <yellow>500"
+        - "<gray>Type <yellow>0 <gray>for unlimited, type <yellow>cancel<gray> to abort"
+      period-prev: "<yellow>Previous period"
+      period-next: "<yellow>Next period"
+      period-lore:
+        - "<gray>Current period: <yellow>%period%"
+        - "<gray>Options: <white>1h <gray>/ <white>6h <gray>/ <white>24h <gray>/ <white>7d"
+      limit-card: "<gold>Limit status"
+      limit-card-lore:
+        - "<gray>Limit: <yellow>%limit%"
+        - "<gray>Period: <yellow>%period%"
+        - "<gray>Used this period: <yellow>%used%"
+      permission-card: "<gold>Access permission"
+      permission-card-lore:
+        - "<gray>Current: <yellow>%permission%"
+        - "<gray>Leave empty so <green>everyone<gray> can use it"
+      permission-set: "<gold>Set permission node"
+      permission-set-lore:
+        - "<gray>Click, then type the node in <white>chat"
+        - "<gray>Example: <yellow>easyeconomy.shop.vip"
+        - "<gray>Type <yellow>- <gray>or <yellow>cancel<gray> to clear it"
+      permission-clear: "<red>Clear permission"
+      permission-clear-lore:
+        - "<gray>Make this item available to everyone"
+      save-buy: "<green>Save to System Buy"
+      save-buy-lore:
+        - "<gray>Write the current price and limit into <green>System Buy"
+        - "<gray>Already listed: <green>update<gray> price and limit"
+        - "<gray>Not listed yet: <green>publish<gray> it right away"
+      save-sell: "<blue>Save to System Sell"
+      save-sell-lore:
+        - "<gray>Write the current price and limit into <blue>System Sell"
+        - "<gray>Already listed: <green>update<gray> price and limit"
+        - "<gray>Not listed yet: <green>publish<gray> it right away"
+      remove-buy: "<red>Remove from System Buy"
+      remove-buy-lore:
+        - "<gray>Delete this item from <green>System Buy"
+      remove-sell: "<red>Remove from System Sell"
+      remove-sell-lore:
+        - "<gray>Delete this item from <blue>System Sell"
+      remove-none: "<gray>Not listed"
+      remove-none-lore:
+        - "<gray>This item is not in that shop, nothing to remove"
+      back: "<yellow>Back"
+      back-lore:
+        - "<gray>Return to the previous screen"
+      help: "<aqua>How to use"
+      help-lore:
+        - "<gray><yellow>Row 2<gray>: adjust the price"
+        - "<gray>　Book = exact value, panes = fine tuning"
+        - "<gray><yellow>Row 3<gray>: adjust the global limit"
+        - "<gray><yellow>Row 4<gray>: set the access permission"
+        - "<gray><yellow>Row 5<gray>: save / remove / go back"
+        - ""
+        - "<gray>Changes stay in the panel, press <green>save<gray> to store them"
+      back-main-lore:
+        - "<gray>Return to the price manager main menu"

@@ -1,0 +1,588 @@
+# EasyEconomy 简体中文文案
+# 语法：MiniMessage（<red>标签</red>、<gradient:#ffcc00:#ff6600>渐变</gradient>）
+# 占位符使用 %名称%，例如 %balance%、%player%、%amount%
+
+messages:
+  prefix: "<gold>[经济] <reset>"
+  no-permission: "<red>你没有权限执行此操作！"
+  player-only: "<red>该命令只能由玩家执行！"
+  reload-success: "<green>配置已重载。"
+  invalid-amount: "<red>请输入有效的金额！"
+  invalid-player: "<red>玩家不存在或未在线！"
+  invalid-price: "<red>请输入有效的价格！"
+  invalid-period: "<red>无法识别的限购周期：<yellow>%input%<red>！可用格式：30m / 6h / 2d / 1w"
+  hand-empty: "<red>你的主手必须持有物品！"
+  feature-disabled: "<red>%feature%功能已被服务器关闭。"
+  feature-names:
+    system-buy: "系统收购"
+    system-sell: "系统出售"
+    player-market: "玩家市场"
+    player-trade: "玩家交易"
+    mailbox: "信箱"
+    trade-history: "交易记录"
+    balance-top: "余额排行榜"
+    pay: "转账"
+
+  # 余额
+  balance-self: "<green>你的余额: <yellow>%balance%"
+  balance-other: "<green>%player% 的余额: <yellow>%balance%"
+  balance-top-header: "<gold>===== 富豪榜 ====="
+  balance-top-entry: "<yellow>#%rank% <gray>%player%: <gold>%balance%"
+  balance-top-empty: "<gray>暂无余额数据。"
+  balance-top-unavailable: "<red>当前使用外部经济插件，余额排行榜不可用。"
+  balance-top-vault-note: "<gray>（数据来自本服记录的 <yellow>%provider% <gray>余额快照）"
+
+  # 转账
+  pay-success: "<green>成功转账 <yellow>%amount% <green>给 <yellow>%player%"
+  pay-received: "<green>收到 <yellow>%from% <green>的转账: <yellow>+%amount%"
+  pay-self: "<red>不能给自己转账！"
+  pay-insufficient: "<red>余额不足！需要 <yellow>%amount%"
+  pay-target-full: "<red>%player% 的余额已达上限，无法接收这笔转账。"
+
+  # 玩家交易
+  trade-request-sent: "<green>已向 <yellow>%player% <green>发送交易请求"
+  trade-request-received: "<yellow>%player% <green>想和你交易，输入 <yellow>/trade accept <green>接受或 <yellow>/trade deny <green>拒绝"
+  trade-accepted: "<green>交易请求已接受，正在打开交易界面..."
+  trade-denied: "<red>交易请求已被拒绝"
+  trade-timeout: "<red>交易请求已超时"
+  trade-cancelled: "<red>交易已取消"
+  trade-success: "<green>交易完成！<gray>税费 <yellow>%amount%"
+  trade-success-free: "<green>交易完成！"
+  trade-insufficient-balance: "<red>余额不足，无法完成交易"
+  trade-inventory-full: "<red>背包空间不足，无法完成交易"
+  trade-self: "<red>不能和自己交易！"
+  trade-self-no-permission: "<red>你没有自助交易的权限！"
+  trade-self-started: "<yellow>已进入自助交易模式（测试用），左右两侧都可以放置物品"
+  trade-self-success: "<green>自助交易完成！本次税费 <yellow>%amount%"
+  trade-self-success-free: "<green>自助交易完成！"
+  trade-aborted: "<red>交易已中止！"
+  trade-rejected: "<red>对方拒绝了交易，交易已取消！"
+  trade-empty: "<red>双方都没有放入物品或金币，交易无法进行！"
+  trade-countdown-running: "<red>倒计时进行中，无法再次准备！"
+  trade-balance-limit: "<red>报价不能超过你的余额（最多 <yellow>%amount%<red>）"
+  trade-pending-outgoing: "<red>你已有待处理的交易请求！"
+  trade-pending-target: "<red>对方已有待处理的交易请求！"
+  trade-busy: "<red>你或对方正在交易中！"
+  trade-too-far: "<red>距离太远，无法交易！"
+  trade-no-request: "<red>没有待处理的交易请求！"
+  trade-no-session: "<red>没有进行中的交易！"
+
+  # 系统商店
+  buy-success: "<green>成功出售 <yellow>%amount% <green>个 <yellow>%item%<green>，获得 <yellow>%reward%"
+  sell-success: "<green>成功购买 <yellow>%amount% <green>个 <yellow>%item%<green>，花费 <yellow>%cost%"
+  not-enough-items: "<red>物品不足！需要 <yellow>%amount% <red>个"
+  not-enough-currency: "<red>余额不足！需要 <yellow>%amount%"
+  inventory-full: "<red>背包已满！"
+  shop-limit-reached: "<red><yellow>%item% <red>已达到全服限购上限（每 <yellow>%period% <red>限 <yellow>%limit% <red>个），暂时无法交易。"
+  shop-limit-partial: "<yellow>受全服限购限制，本次实际交易 <yellow>%amount% <yellow>个 <yellow>%item%<yellow>（原请求 %requested% 个）。"
+
+  # 价格管理（/shop price）
+  price-usage: "<red>用法：\n<yellow>/shop price gui\n<yellow>/shop price set buy|sell 单价 [限购数量] [周期]\n<yellow>/shop price limit buy|sell 限购数量 [周期]\n<yellow>/shop price remove buy|sell\n<yellow>/shop price permission buy|sell 权限节点\n<yellow>/shop price info\n<yellow>/shop price list [buy|sell] [页码]\n<yellow>/shop price import"
+  price-set-success: "<green>已设置 <yellow>%item% <green>的<yellow>%type%<green>单价为 <yellow>%price%<green>，限购：<yellow>%limit%"
+  price-limit-success: "<green>已修改 <yellow>%item% <green>的<yellow>%type%<green>限购：<yellow>%limit%"
+  price-removed: "<green>已把 <yellow>%item% <green>从<yellow>%type%<green>中移除。"
+  price-not-found: "<red><yellow>%item% <red>不在<yellow>%type%<red>价格表中！"
+  price-save-failed: "<red>保存失败，请查看后台日志！"
+  price-permission-success: "<green>已把 <yellow>%item% <green>的<yellow>%type%<green>权限设置为 <yellow>%permission%"
+  price-permission-cleared: "<green>已清除 <yellow>%item% <green>的权限设置（两个商店都已生效）。"
+  price-import-success: "<green>已从 prices.yml 导入 <yellow>%count% <green>条价格。"
+  price-import-empty: "<red>prices.yml 中没有可导入的价格！"
+  price-list-header: "<gold>=== %type% 价格表（第 %page%/%pages% 页，共 %count% 项）==="
+  price-list-entry: "<gray>- <yellow>%item% <gray>单价 <green>%price% <gray>限购 <yellow>%limit% <gray>权限 <yellow>%permission%"
+  price-list-empty: "<gray>%type% 价格表为空。"
+  price-info-header: "<gold>=== %item% 的价格配置 ==="
+  price-info-entry: "<gray>- <yellow>%type% <gray>单价 <green>%price% <gray>限购 <yellow>%limit% <gray>权限 <yellow>%permission%"
+  price-info-none: "<gray>- <yellow>%type% <gray>未设置"
+  price-limit-unlimited: "不限量"
+  price-limit-value: "%limit% 个 / 每 %period%"
+  price-import-confirm: "<yellow>再次点击「从 prices.yml 重新导入」即可覆盖当前价格表。"
+  price-copied: "<green>已把 <yellow>%item% <green>的当前设置复制到<yellow>%type%<green>。"
+  price-change-hint: "<green>已把 <yellow>%item% <green>的单价改成 <yellow>%price%<green>，点底部按钮保存到商店。"
+  price-prompt-price: "<yellow>请在聊天栏输入新的单价（当前 <yellow>%current%<yellow>），输入 <yellow>取消 <yellow>放弃。"
+  price-prompt-permission: "<yellow>请在聊天栏输入权限节点（当前 <yellow>%current%<yellow>），输入 <yellow>- <yellow>清除，输入 <yellow>取消 <yellow>放弃。"
+  price-prompt-cancelled: "<gray>已取消输入。"
+  price-prompt-limit: "<yellow>请在聊天栏输入限购数量（当前 <yellow>%current%<yellow>），输入 <yellow>0 <yellow>表示不限量，输入 <yellow>取消 <yellow>放弃。"
+  price-below-minimum: "<red>单价最低为 <yellow>%min%<red>。"
+  invalid-limit: "<red>请输入有效的数量！"
+
+  # 玩家市场
+  listing-created: "<green>成功上架 <yellow>%amount% <green>个 <yellow>%item%<green>，价格 <yellow>%price%"
+  listing-cancelled: "<green>成功下架物品，已退回信箱"
+  listing-purchased: "<green>成功购买 <yellow>%seller% <green>的 <yellow>%item%"
+  listing-expired: "<yellow>你的挂单已过期，物品已退回信箱。"
+  listing-not-found: "<red>该挂单已不存在！"
+  max-listings: "<red>你已达到最大挂单数量 (%max%)！"
+  cannot-buy-self: "<red>不能购买自己的物品！"
+  not-your-listing: "<red>这不是你的挂单！"
+  listing-limit-unstackable: "<red>服务器不允许上架不可堆叠物品！"
+  market-search-usage: "<yellow>输入 <white>/shop market <关键词><yellow> 搜索物品或卖家。"
+
+  # 信箱
+  mailbox-notify: "<yellow>你有未领取的信箱物品，输入 /shop mailbox 查看。"
+  mailbox-receive: "<green>领取成功！"
+  mailbox-partial: "<yellow>余额已达上限，剩余金额仍保留在信箱中。"
+  mailbox-claim-failed: "<red>领取失败：余额已达上限。"
+  mailbox-item-broken: "<red>该物品数据已损坏，请联系管理员。"
+
+  no-history: "<gray>暂无交易记录。"
+
+gui:
+  common:
+    unknown-player: "未知玩家"
+
+  shop:
+    buy-hint:
+      - "<gray>单价: <yellow>%price%"
+      - ""
+      - "<green>左键 出售 1 个"
+      - "<green>右键 出售 1 组"
+      - "<green>中键 出售背包内全部"
+    sell-hint:
+      - "<gray>单价: <yellow>%price%"
+      - ""
+      - "<green>左键 购买 1 个"
+      - "<green>右键 购买 1 组"
+      - "<green>中键 尽可能多地购买"
+    limit-remaining:
+      - "<gray>全服限购: <yellow>%used%<gray>/<yellow>%limit% <gray>（每 %period%）"
+
+  main-menu:
+    title: "<gold>系统商店"
+    items:
+      balance-display:
+        name: "<gold>我的余额"
+        lore:
+          - "<gray>当前余额: <yellow>%balance%"
+      system-buy:
+        name: "<green>系统收购"
+        lore:
+          - "<gray>把物品卖给系统换取货币"
+      system-sell:
+        name: "<blue>系统出售"
+        lore:
+          - "<gray>用货币向系统购买物品"
+      player-market:
+        name: "<yellow>玩家市场"
+        lore:
+          - "<gray>浏览其他玩家的挂单"
+      history:
+        name: "<aqua>交易记录"
+        lore:
+          - "<gray>查看最近的买卖记录"
+      mailbox:
+        name: "<light_purple>交易信箱"
+        lore:
+          - "<gray>领取离线收益与被退回的物品"
+      my-listings:
+        name: "<aqua>我的挂单"
+        lore:
+          - "<gray>查看和管理你的挂单"
+      close:
+        name: "<red>关闭"
+
+  buy-menu:
+    title: "<green>系统收购"
+    items:
+      previous-page:
+        name: "<yellow>上一页"
+      next-page:
+        name: "<yellow>下一页"
+      back:
+        name: "<red>返回"
+
+  sell-menu:
+    title: "<blue>系统出售"
+    items:
+      previous-page:
+        name: "<yellow>上一页"
+      next-page:
+        name: "<yellow>下一页"
+      back:
+        name: "<red>返回"
+
+  market-menu:
+    title: "<yellow>玩家市场"
+    items:
+      previous-page:
+        name: "<yellow>上一页"
+      next-page:
+        name: "<yellow>下一页"
+      search:
+        name: "<yellow>搜索"
+        lore:
+          - "<gray>点击后按提示使用 /shop market <关键词>"
+      sort:
+        name: "<yellow>排序"
+      back:
+        name: "<red>返回"
+    sort:
+      time-newest: "最新发布"
+      time-oldest: "最旧发布"
+      price-lowest: "价格最低"
+      price-highest: "价格最高"
+      amount-most: "数量最多"
+      amount-least: "数量最少"
+    listing-lore:
+      - "<gray>数量: <yellow>%amount%"
+      - "<gray>总价: <yellow>%total%"
+      - "<gray>卖家: <yellow>%seller%"
+      - "<gray>剩余时间: <yellow>%time%"
+    sort-lore:
+      - "<gray>点击切换排序方式"
+      - "<gray>当前: <yellow>%sort%"
+    sort-hint: "<gray>点击切换排序方式"
+    sort-current: "<gray>当前: <yellow>%sort%"
+    click-buy: "<green>点击购买"
+    click-cancel: "<red>点击下架"
+
+  my-listings-menu:
+    title: "<aqua>我的挂单"
+    items:
+      back:
+        name: "<red>返回"
+    empty: "<gray>暂无挂单"
+    empty-hint: "<gray>使用 /shop add <价格> 上架物品"
+    empty-lore:
+      - "<gray>使用 /shop add <价格> 上架物品"
+    listing-lore:
+      - "<gray>数量: <yellow>%amount%"
+      - "<gray>价格: <yellow>%price%"
+      - "<gray>剩余时间: <yellow>%time%"
+    click-cancel: "<red>点击下架"
+
+  confirm-menu:
+    title: "<yellow>确认购买"
+    items:
+      confirm:
+        name: "<green>确认购买"
+      cancel:
+        name: "<red>取消"
+      back:
+        name: "<red>返回"
+    listing-lore:
+      - "<gray>数量: <yellow>%amount%"
+      - "<gray>总价: <yellow>%total%"
+      - "<gray>卖家: <yellow>%seller%"
+      - "<gray>剩余时间: <yellow>%time%"
+    missing: "<red>挂单已失效"
+
+  mailbox-menu:
+    title: "<light_purple>交易信箱"
+    items:
+      previous-page:
+        name: "<yellow>上一页"
+      next-page:
+        name: "<yellow>下一页"
+      back:
+        name: "<red>返回"
+    empty: "<gray>信箱为空"
+    currency-item: "<gold>货币"
+    currency-lore:
+      - "<gray>类型: 货币"
+      - "<gray>数量: <yellow>%amount%"
+      - "<green>点击领取"
+    item-lore:
+      - "<gray>类型: 物品"
+      - "<gray>数量: <yellow>%amount%"
+      - "<green>点击领取"
+    click-claim: "<green>点击领取"
+
+  history-menu:
+    title: "<aqua>交易记录"
+    items:
+      back:
+        name: "<red>返回"
+    empty: "<gray>暂无交易记录"
+    type:
+      system-buy: "卖给系统"
+      system-sell: "从系统购买"
+      player-trade: "玩家交易"
+    record-lore:
+      - "<gray>类型: <yellow>%type%"
+      - "<gray>物品: <yellow>%item%"
+      - "<gray>数量: <yellow>%amount%"
+      - "<gray>价格: <yellow>%price%"
+    buyer: "<gray>买家: <yellow>%player%"
+    seller: "<gray>卖家: <yellow>%player%"
+    time: "<gray>时间: <yellow>%time%"
+
+  trade-menu:
+    title: "<yellow>玩家交易"
+    title-self: "<yellow>自助交易（测试）"
+    border: " "
+    card-mine: "<green>%player%"
+    card-theirs: "<red>%player%"
+    card-balance: "<gray>余额: <white>%amount%"
+    card-offer: "<gray>出价: <white>%amount%"
+    card-status: "<gray>状态: <white>%status%"
+    coin-nugget: "<yellow>金粒 <gray>· <white>%value%"
+    coin-ingot: "<yellow>金锭 <gray>· <white>%value%"
+    coin-block: "<yellow>金块 <gray>· <white>%value%"
+    coin-unit: "<gray>每档金额: <white>%value% <gray>%currency%"
+    coin-hint:
+      - "<gray>左键 <white>+1 <gray>档，右键 <white>-1 <gray>档"
+      - "<gray>Shift 点击为 <white>10 <gray>倍"
+      - "<gray>报价不能超过自己的余额"
+    offer-own: "<green>你的报价 <gray>· <white>%amount%"
+    offer-own-empty: "<gray>你还没有出价"
+    offer-their: "<green>对方报价 <gray>· <white>%amount%"
+    offer-their-empty: "<gray>对方未出价"
+    offer-empty-note: "<gray>对方没有放入货币"
+    your-balance: "<gold>当前余额: <white>%amount%"
+    your-offer: "<gold>已放入货币: <white>%amount%"
+    after-balance: "<green>交易后余额: <white>%amount%"
+    after-balance-note: "<gray>（只计算自己付出的部分）"
+    their-coin-note: "<gray>%player% 使用了货币交易"
+    their-balance: "<gold>对方余额: <white>%amount%"
+    their-offer: "<gold>对方出价: <white>%amount%"
+    ready: "<yellow>点击准备完成"
+    ready-done: "<green>已准备完成"
+    ready-toggle-off: "<gray>再点一次可取消准备"
+    accept-trade: "<yellow>点击接收交易"
+    accepted: "<green>已接收交易"
+    accept-lore:
+      - "<gray>点击表示你接受这笔交易"
+      - "<gray>双方都准备好后进入 5 秒倒计时"
+    ready-lore:
+      - "<gray>准备好货币和（或）物品后点击"
+      - "<gray>左侧放自己的物品，右侧是对方的物品"
+      - "<gray>货币三档：<yellow>金粒 1<gray>、<yellow>金锭 1000<gray>、<yellow>金块 100000"
+      - "<gray>左键加一档，右键减一档"
+      - "<gray><white>Shift <gray>点击为 10 倍"
+      - "<gray>报价不能超过自己的余额"
+      - "<gray>双方都准备后进入 5 秒倒计时"
+    ready-status-theirs-yes: "<green>对方已准备"
+    ready-status-theirs-no: "<red>对方未准备"
+    cancel-trade: "<red>取消交易"
+    cancel-trade-lore:
+      - "<gray>点击立刻中止这笔交易"
+      - "<gray>双方界面关闭，物品原样归还"
+    waiting: "<gray>等待双方准备完成"
+    ready-status:
+      - "<gray>你: %me%"
+      - "<gray>对方: %other%"
+    ready-yes: "<green>已准备"
+    ready-no: "<gray>未准备"
+    countdown: "<yellow>交易将在 <white>%time% <yellow>秒后完成"
+    countdown-lore:
+      - "<gray>倒计时结束自动成交"
+      - "<gray>期间可随时中止交易"
+  price-admin:
+    title: "<dark_green>系统商店 · 价格管理"
+    filler: " "
+    main:
+      stats: "<gold>价格表统计"
+      stats-lore:
+        - "<gray>系统收购: <green>%buy% <gray>项"
+        - "<gray>系统出售: <blue>%sell% <gray>项"
+        - ""
+        - "<gray>点下面的按钮开始配置"
+      buy: "<green>系统收购"
+      buy-lore:
+        - "<gray>玩家把物品卖给系统时，系统付的价格"
+        - "<gray>当前共 <green>%count% <gray>项"
+        - ""
+        - "<green>点击进入列表（可编辑 / 移除）"
+      sell: "<blue>系统出售"
+      sell-lore:
+        - "<gray>玩家从系统购买物品时，系统收的价格"
+        - "<gray>当前共 <blue>%count% <gray>项"
+        - ""
+        - "<green>点击进入列表（可编辑 / 移除）"
+      held: "<gold>手持物品 · %item%"
+      held-lore:
+        - "<gray>主手物品: <white>%item%"
+        - "<gray>可以直接改单价、改限购"
+        - "<gray>改完点底部按钮即可上架"
+        - ""
+        - "<green>点击打开编辑面板"
+      held-empty: "<gold>手持物品"
+      held-empty-lore:
+        - "<gray>你的主手是空的"
+        - "<gray>先把物品拿在主手再点这里"
+      help: "<aqua>使用说明"
+      help-lore:
+        - "<gray>1. 点「系统收购 / 系统出售」查看并修改价格表"
+        - "<gray>2. 列表里<green>左键编辑<gray>，<red>右键移除"
+        - "<gray>3. 主手拿着物品，点「手持物品」直接改价并上架"
+        - ""
+        - "<gray>指令同样可用："
+        - "<yellow>/shop price set buy|sell 单价"
+        - "<yellow>/shop price list buy|sell"
+      import: "<yellow>从 prices.yml 重新导入"
+      import-lore:
+        - "<gray>用配置文件覆盖数据库里的价格表"
+        - "<gray><red>会覆盖已有的单价与限购设置"
+        - ""
+        - "<yellow>点击后需要再点一次确认"
+      import-confirm: "<red>确认覆盖？再点一次执行"
+      import-confirm-lore:
+        - "<red>点击后立即用 prices.yml 覆盖全部价格"
+        - "<gray>不确定的话可以先点其他地方取消"
+      close: "<red>关闭"
+      close-lore:
+        - "<gray>关掉这个界面"
+      back-title: "<yellow>返回主界面"
+    list:
+      title: "%type% · 价格表"
+      header: "<gold>价格表"
+      header-lore:
+        - "<gray>当前商店: <white>%type%"
+        - "<gray><green>左键<gray>编辑，<red>右键<gray>直接移除"
+        - "<gray>列表按物品名排序，方便查找"
+      stats: "<gold>共 <yellow>%count% <gold>项"
+      stats-lore:
+        - "<gray>点击物品进入编辑面板"
+      add-held: "<green>新增手持物品"
+      add-held-lore:
+        - "<gray>把主手物品加入<white>%type%"
+        - "<gray>打开面板后点底部按钮即可上架"
+      entry-lore:
+        - "<gray>物品: <white>%item%"
+        - "<gray>单价: <yellow>%price% <gray>%currency%"
+        - "<gray>全服限购: <yellow>%limit%"
+        - "<gray>访问权限: <yellow>%permission%"
+        - ""
+        - "<green>左键编辑<gray>，<red>右键移除"
+      unlimited: "不限量"
+      limit-value: "%limit% 个 / %period%"
+      no-permission: "所有人"
+      back: "<yellow>返回主界面"
+      prev-page: "<yellow>上一页"
+      next-page: "<yellow>下一页"
+      page-info: "<yellow>第 <white>%page%<yellow>/<white>%pages% <yellow>页"
+      help: "<aqua>使用说明"
+      help-lore:
+        - "<gray><green>左键<gray>编辑，<red>右键<gray>移除"
+        - "<gray>右上角的按钮可以把手持物品加进来"
+        - "<gray>底部的箭头用于翻页"
+    edit:
+      title: "<gold>编辑价格 · %item%"
+      item-card: "<gold>正在编辑: <white>%item%"
+      item-lore:
+        - "<gray>当前单价: <yellow>%price% <gray>%currency%"
+        - "<gray>全服限购: <yellow>%limit%"
+        - "<gray>访问权限: <yellow>%permission%"
+        - ""
+        - "<gray>改完后点底部按钮<green>保存"
+      buy-card: "<green>系统收购"
+      buy-card-lore:
+        - "<gray>单价: <yellow>%price% <gray>%currency%"
+        - "<gray>限购: <yellow>%limit%"
+        - "<gray>权限: <yellow>%permission%"
+      buy-card-empty:
+        - "<gray>这个物品<red>还没有<gray>上架到系统收购"
+        - "<gray>点下方绿色按钮即可上架"
+      sell-card: "<blue>系统出售"
+      sell-card-lore:
+        - "<gray>单价: <yellow>%price% <gray>%currency%"
+        - "<gray>限购: <yellow>%limit%"
+        - "<gray>权限: <yellow>%permission%"
+      sell-card-empty:
+        - "<gray>这个物品<red>还没有<gray>上架到系统出售"
+        - "<gray>点下方蓝色按钮即可上架"
+      input-price: "<gold>输入精确单价"
+      input-price-lore:
+        - "<gray>当前单价: <yellow>%price%"
+        - ""
+        - "<gray>点击后在<white>聊天栏<gray>输入数字"
+        - "<gray>例如 <yellow>0.35<gray>、<yellow>12<gray>、<yellow>1000"
+        - "<gray>输入 <yellow>取消<gray> 可以放弃"
+      div2: "<aqua>单价减半"
+      div2-lore:
+        - "<gray>把当前单价除以 2"
+        - "<gray>例如 <yellow>10 <gray>→ <yellow>5"
+      times2: "<#ff9d3c>单价翻倍"
+      times2-lore:
+        - "<gray>把当前单价乘以 2"
+        - "<gray>例如 <yellow>5 <gray>→ <yellow>10"
+      minus-lore:
+        - "<gray>单价 <yellow>- %value%"
+        - "<gray>右键点击为反向操作"
+      plus-lore:
+        - "<gray>单价 <yellow>+ %value%"
+        - "<gray>右键点击为反向操作"
+      minus-10: "<red>-10"
+      minus-1: "<red>-1"
+      minus-01: "<red>-0.1"
+      plus-01: "<green>+0.1"
+      plus-1: "<green>+1"
+      plus-10: "<green>+10"
+      limit-on: "<green>全服限购: 已开启"
+      limit-on-lore:
+        - "<gray>点击关闭限购（变为不限量）"
+      limit-off: "<gray>全服限购: 已关闭"
+      limit-off-lore:
+        - "<gray>点击开启限购（默认上限 64 个）"
+      limit-minus-lore:
+        - "<gray>上限 <yellow>- %value%"
+        - "<gray>右键点击为反向操作"
+      limit-plus-lore:
+        - "<gray>上限 <yellow>+ %value%"
+        - "<gray>右键点击为反向操作"
+      limit-minus-10: "<red>上限 -10"
+      limit-minus-1: "<red>上限 -1"
+      limit-plus-1: "<green>上限 +1"
+      limit-plus-10: "<green>上限 +10"
+      input-limit: "<gold>输入限购数量"
+      input-limit-lore:
+        - "<gray>当前上限: <yellow>%limit% <gray>个"
+        - ""
+        - "<gray>点击后在<white>聊天栏<gray>输入数量"
+        - "<gray>例如 <yellow>10000<gray>、<yellow>500"
+        - "<gray>输入 <yellow>0 <gray>表示不限量，输入 <yellow>取消<gray> 放弃"
+      period-prev: "<yellow>上一档周期"
+      period-next: "<yellow>下一档周期"
+      period-lore:
+        - "<gray>当前周期: <yellow>%period%"
+        - "<gray>可选: <white>1h <gray>/ <white>6h <gray>/ <white>24h <gray>/ <white>7d"
+      limit-card: "<gold>限购状态"
+      limit-card-lore:
+        - "<gray>限购: <yellow>%limit%"
+        - "<gray>周期: <yellow>%period%"
+        - "<gray>本周期已用: <yellow>%used%"
+      permission-card: "<gold>访问权限"
+      permission-card-lore:
+        - "<gray>当前: <yellow>%permission%"
+        - "<gray>留空表示<green>所有人<gray>都能买/卖"
+      permission-set: "<gold>设置权限节点"
+      permission-set-lore:
+        - "<gray>点击后在<white>聊天栏<gray>输入权限节点"
+        - "<gray>例如 <yellow>easyeconomy.shop.vip"
+        - "<gray>输入 <yellow>- <gray>或 <yellow>取消<gray> 可以清除"
+      permission-clear: "<red>清除权限"
+      permission-clear-lore:
+        - "<gray>让所有人都能使用这个物品"
+      save-buy: "<green>保存到系统收购"
+      save-buy-lore:
+        - "<gray>把当前单价与限购写入<green>系统收购"
+        - "<gray>已经上架就<green>更新<gray>价格与限制"
+        - "<gray>没上架就<green>直接上架"
+      save-sell: "<blue>保存到系统出售"
+      save-sell-lore:
+        - "<gray>把当前单价与限购写入<blue>系统出售"
+        - "<gray>已经上架就<green>更新<gray>价格与限制"
+        - "<gray>没上架就<green>直接上架"
+      remove-buy: "<red>从系统收购移除"
+      remove-buy-lore:
+        - "<gray>把这个物品从<green>系统收购<gray>里删掉"
+      remove-sell: "<red>从系统出售移除"
+      remove-sell-lore:
+        - "<gray>把这个物品从<blue>系统出售<gray>里删掉"
+      remove-none: "<gray>尚未上架"
+      remove-none-lore:
+        - "<gray>这个方向里没有这个物品，无需移除"
+      back: "<yellow>返回"
+      back-lore:
+        - "<gray>回到上一个界面"
+      help: "<aqua>使用说明"
+      help-lore:
+        - "<gray><yellow>第 2 行<gray>：调整单价"
+        - "<gray>　书 = 输入精确值，玻璃板 = 微调"
+        - "<gray><yellow>第 3 行<gray>：调整全服限购"
+        - "<gray><yellow>第 4 行<gray>：设置访问权限"
+        - "<gray><yellow>第 5 行<gray>：保存 / 移除 / 返回"
+        - ""
+        - "<gray>改动先落在面板里，记得点<green>保存"
+      back-main-lore:
+        - "<gray>回到价格管理主界面"

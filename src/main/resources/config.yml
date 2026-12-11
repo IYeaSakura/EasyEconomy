@@ -1,79 +1,157 @@
-﻿# easyeconomy v2.0 主配置
+﻿# EasyEconomy 主配置
+# 兼容 Paper / Purpur 1.20.1 - 26.3
+
+# ===== 语言 =====
+# 可选：zh_CN（简体中文，默认）、en_US（英文）、auto（跟随服务端）
+# 文案位于 lang/zh_CN.yml 与 lang/en_US.yml，颜色使用 MiniMessage 语法（<red>、<gradient:...> 等）
+language: zh_CN
+
+# ===== 经济来源 =====
+economy:
+  # AUTO    ：默认。检测到可用的 Vault 经济就用它（EssentialsX、CMI、Craftconomy 等），
+  #           没检测到就自动退化为本插件内置的货币系统，控制台会给出提示。
+  # VAULT   ：强制使用 Vault。未安装 Vault 或没有已启用的经济插件时，插件会拒绝启用，
+  #           避免玩家余额被悄悄切到另一个来源。
+  # INTERNAL ：强制使用本插件内置货币（余额存于本插件数据库），即使装了 Vault 也不使用。
+  provider: AUTO
 
 # ===== 数据库 =====
 database:
-  type: SQLITE          # SQLITE 或 MYSQL
+  # SQLITE：开箱即用，数据保存在 plugins/EasyEconomy/data.db
+  # MYSQL ：多服共享余额时使用
+  type: SQLITE
   mysql:
     host: localhost
     port: 3306
-    database: aeternum_shop
+    database: easyeconomy
     username: root
     password: ""
     pool-size: 10
 
-# ===== 货币设置 =====
+# ===== 内置货币 =====
+# 仅在 economy.provider = INTERNAL 时生效
 currency:
+  # 货币唯一标识，用于 API 与数据结构，建议不要随意修改
   id: "coin"
+  # 显示名称
   display-name: "金币"
-  symbol: "&6⛁"
+  # 货币符号，支持 MiniMessage 颜色标签
+  symbol: "<gold>⛁"
+  # 金额格式：%symbol% 符号、%amount% 金额、%name% 名称
   format: "%symbol%%amount%"
-  decimal-places: 0
+  # 小数位，0 表示只显示整数
+  # 系统商店按「单价」计价（圆石 0.02 币这种），建议保持 2 位小数
+  decimal-places: 2
+  # 新玩家初始余额
   starting-balance: 100
+  # 单账户余额上限
   max-balance: 999999999
 
 # ===== 交易设置 =====
 trade:
   # 玩家交易（/trade）
   player-trade:
-    enabled: true
+    # 请求超时时间（秒）
     request-timeout-seconds: 60
+    # 双方最大距离（格），超出无法发起交易
     max-distance: 10.0
-    tax-percent: 0          # 玩家交易税率（0-100）
+    # 交易税率（0-100），对交易界面里放入的货币生效
+    # 玩家之间的交易默认不扣税（0.00），需要收税时自行改成大于 0 的值
+    tax-percent: 0.00
+    # 交易界面货币分三档，金额固定，不需要配置：
+    #   金粒 = 1，金锭 = 1000，金块 = 100000；Shift 点击为 10 倍
+    # 报价不允许超过自己的余额
+    # 是否允许管理员与自己交易（自助模式，仅用于测试交易流程）
+    # 开启后还需要 easyeconomy.trade.self 权限，两者缺一不可
+    allow-self-trade: true
+    # 倒计时音效：双方都准备后每秒播放一次「叮」，让玩家不必盯着界面也知道还剩几秒
+    # name 用 Bukkit 的 Sound 枚举名；写错时会退回 BLOCK_NOTE_BLOCK_PLING 并打一条警告
+    # 音调 pitch 越高越清脆，1.0 为原声
+    countdown-sound:
+      enabled: true
+      name: BLOCK_NOTE_BLOCK_PLING
+      volume: 1.0
+      pitch: 1.2
 
-  # 玩家市场
+  # 玩家市场（挂单交易）
   market:
-    enabled: true
+    # 每个玩家同时存在的最大挂单数
     max-listings-per-player: 8
+    # 挂单有效期（小时），到期后物品退回信箱
     listing-duration-hours: 24
-    listing-tax-percent: 2   # 挂单手续费
-    sale-tax-percent: 5      # 成交税率
-    allow-unstackable: false # 是否允许不可堆叠物品上架
+    # 过期巡检间隔（分钟）
+    expiry-check-minutes: 60
+    # 成交税率（百分比，从卖家收入中扣除）
+    # 上架本身不收手续费：余额为 0 的玩家也能正常挂单
+    sale-tax-percent: 5
+    # 是否允许上架不可堆叠物品（工具、装备等）
+    # 关闭后最大堆叠数为 1 的物品将无法挂单；物品数据会完整保存，附魔与耐久不会丢失
+    allow-unstackable: true
 
-  # 系统商店
+  # 系统商店（收购/出售）
   system-shop:
-    enabled: true
+    # 系统收购税率（百分比，从玩家获得的金额中扣除）
     tax-percent: 0
+    # 未单独设置限购周期时使用的默认周期（小时）
+    default-limit-hours: 24
+    # 两个商店的整体访问权限，留空表示所有人可用
+    buy-permission: "easyeconomy.shop.buy"
+    sell-permission: "easyeconomy.shop.sell"
+    # 基于权限组的价格调整（可选，不配置就没有折扣）
+    # 买倍率越大，玩家卖给系统拿到的钱越多；卖倍率越小，玩家买得越便宜
+    discounts:
+      #vip:
+      #  permission: "easyeconomy.discount.vip"
+      #  buy-multiplier: 1.1
+      #  sell-multiplier: 0.9
 
-# ===== 信箱设置 =====
+  # 交易记录
+  history:
+    # /shop history 显示条数
+    max-records: 20
+
+# ===== 信箱 =====
 mailbox:
+  # 每个玩家最多保存的未领取条目数
   max-entries: 100
 
-# ===== 缓存设置 =====
+# ===== 缓存 =====
+# 仅内置货币使用
 cache:
+  # 内存中保留的余额条数上限，超出后离线玩家会被落库并移出内存
   balance:
     maximum-size: 10000
-    expire-minutes: 30
-  listing:
-    maximum-size: 5000
-    expire-minutes: 5
-  flush-interval-minutes: 5    # 余额批量写入间隔
+  # 余额批量写入间隔（分钟）
+  flush-interval-minutes: 5
 
-# ===== GUI 设置 =====
+# ===== 界面 =====
 gui:
+  # 未在 gui.yml 指定行数时使用的默认值
   default-rows: 6
+  # 边框材质
   border-item: GRAY_STAINED_GLASS_PANE
+  # 边框名称，空格表示不显示文字
   border-name: " "
 
 # ===== 功能开关 =====
+# 关闭后：对应指令不可用、主菜单不再显示入口、相关交易无法结算。
+# 系统收购 = 玩家把物品卖给系统；系统出售 = 玩家用货币向系统购买物品。
 features:
-  system-shop: true
+  system-buy: true
+  system-sell: true
   player-market: true
   player-trade: true
   mailbox: true
   trade-history: true
-  balance-top: true    # 余额排行榜
+  balance-top: true
+  pay: true
 
-# ===== 排行榜设置 =====
+# ===== 排行榜 =====
+# 内置货币直接查余额表；使用 Vault 等外部经济插件时，改用本服记录的余额快照
 balance-top:
-  update-interval-minutes: 10
   display-count: 10
+  # 外部经济插件模式下，是否对所有玩家（含离线）实时查询余额
+  # 关闭时只实时查询在线玩家，离线玩家使用本地快照，避免大量离线查询拖慢服务器
+  vault-refresh-all: false
+  # 记录的玩家数量不超过该值时，直接对所有玩家实时查询
+  vault-max-refresh: 500
