@@ -8,7 +8,6 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
@@ -16,25 +15,38 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
-public abstract class AbstractGUI implements InventoryHolder {
+/**
+ * 代码内布局的界面基类。
+ * 标题按 guiId 从语言文件读取（gui.&lt;guiId&gt;.title），找不到时回退到 gui.yml。
+ */
+public abstract class AbstractGUI implements GuiHandler {
 
     protected final EasyEconomy plugin;
     protected final Player player;
+    protected final String guiId;
     protected Inventory inventory;
     protected final Component title;
     protected final int rows;
 
-    public AbstractGUI(Player player, String titleKey, int rows) {
+    public AbstractGUI(Player player, String guiId, int rows) {
         this.plugin = EasyEconomy.getInstance();
         this.player = player;
-        this.title = plugin.getMessageManager().getTitle(titleKey);
+        this.guiId = guiId;
         this.rows = rows;
+        this.title = resolveTitle(guiId);
         this.inventory = Bukkit.createInventory(this, rows * 9, title);
     }
 
-    public abstract void initialize();
+    private Component resolveTitle(String id) {
+        String fromLang = plugin.getMessageManager().guiRaw(id + ".title");
+        if (fromLang != null) {
+            return StringUtil.toComponent(fromLang);
+        }
+        String fromGuiYml = plugin.getConfigManager().getGui().getString(id + ".title");
+        return StringUtil.toComponent(fromGuiYml != null ? fromGuiYml : id);
+    }
 
-    public abstract void onClick(InventoryClickEvent event);
+    public abstract void initialize();
 
     public void open() {
         player.openInventory(inventory);
@@ -42,6 +54,11 @@ public abstract class AbstractGUI implements InventoryHolder {
 
     public void close() {
         player.closeInventory();
+    }
+
+    @Override
+    public void onClick(InventoryClickEvent event) {
+        event.setCancelled(true);
     }
 
     @Override
@@ -82,7 +99,7 @@ public abstract class AbstractGUI implements InventoryHolder {
     }
 
     protected ItemStack createGuiItem(Material material, int amount, String name, List<String> lore) {
-        ItemStack item = new ItemStack(material, amount);
+        ItemStack item = new ItemStack(material, Math.max(1, Math.min(amount, material.getMaxStackSize())));
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
             if (name != null) {

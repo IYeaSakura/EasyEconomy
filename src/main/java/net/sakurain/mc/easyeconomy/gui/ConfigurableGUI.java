@@ -1,5 +1,6 @@
 package net.sakurain.mc.easyeconomy.gui;
 
+import net.sakurain.mc.easyeconomy.util.ItemUtil;
 import net.kyori.adventure.text.Component;
 import net.sakurain.mc.easyeconomy.EasyEconomy;
 import net.sakurain.mc.easyeconomy.util.StringUtil;
@@ -9,20 +10,19 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * 可配置 GUI 基类。
- * 从 gui.yml 加载布局，支持 slot 绑定、动作触发、动态内容区域。
+ * gui.yml 只负责布局（槽位、材质、动作），界面文案来自语言文件：
+ * gui.&lt;菜单&gt;.items.&lt;条目&gt;.name / .lore。
  */
-public abstract class ConfigurableGUI implements InventoryHolder {
+public abstract class ConfigurableGUI implements GuiHandler {
 
     protected final EasyEconomy plugin;
     protected final Player player;
@@ -37,23 +37,31 @@ public abstract class ConfigurableGUI implements InventoryHolder {
     /** slot → 附加数据（如物品ID、页码等） */
     protected final Map<Integer, Object> slotData = new HashMap<>();
 
+    /** 边框物品，条目被移除时用它回填，避免留下空洞 */
+    protected ItemStack borderItem;
+
     public ConfigurableGUI(Player player, String guiId) {
         this.plugin = EasyEconomy.getInstance();
         this.player = player;
         this.guiId = guiId;
 
-        // 从 gui.yml 读取行数和标题
         var guiConfig = plugin.getConfigManager().getGui();
         this.rows = guiConfig.getInt(guiId + ".rows", 6);
-        String titleRaw = guiConfig.getString(guiId + ".title", guiId);
-        this.title = StringUtil.toComponent(titleRaw);
-
+        this.title = resolveTitle(guiId);
         this.inventory = Bukkit.createInventory(this, rows * 9, title);
     }
 
+    private Component resolveTitle(String id) {
+        String fromLang = plugin.getMessageManager().guiRaw(id + ".title");
+        if (fromLang != null) {
+            return StringUtil.toComponent(fromLang);
+        }
+        String fromGuiYml = plugin.getConfigManager().getGui().getString(id + ".title");
+        return StringUtil.toComponent(fromGuiYml != null ? fromGuiYml : id);
+    }
+
     /**
-     * 加载 GUI 布局。
-     * 读取 gui.yml 中该 GUI 的所有 slot 配置。
+     * 加载 GUI 布局。被关闭的功能模块对应的条目会被跳过，避免玩家点进去才发现不可用。
      */
     protected void loadLayout() {
         slotActions.clear();
@@ -61,56 +69,60 @@ public abstract class ConfigurableGUI implements InventoryHolder {
 
         var guiConfig = plugin.getConfigManager().getGui();
         ConfigurationSection items = guiConfig.getConfigurationSection(guiId + ".items");
-        if (items == null) return;
+        if (items != null) {
+            for (String key : items.getKeys(false)) {
+                ConfigurationSection itemSection = items.getConfigurationSection(key);
+                if (itemSection == null) continue;
 
-        for (String key : items.getKeys(false)) {
-            ConfigurationSection itemSection = items.getConfigurationSection(key);
-            if (itemSection == null) continue;
+                int slot = itemSection.getInt("slot", -1);
+                if (slot < 0 || slot >= rows * 9) continue;
 
-            int slot = itemSection.getInt("slot", -1);
-            if (slot < 0 || slot >= rows * 9) continue;
+                String action = itemSection.getString("action", "none");
+                if (!plugin.getFeatures().isActionAllowed(action)) {
+                    continue;
+                }
+                slotActions.put(slot, action);
 
-            String action = itemSection.getString("action", "none");
-            slotActions.put(slot, action);
-
-            // 构建物品
-            ItemStack item = buildItem(itemSection);
-            inventory.setItem(slot, item);
+                ItemStack item = buildItem(itemSection, guiId + ".items." + key, key);
+                inventory.setItem(slot, item);
+            }
         }
 
-        // 填充边框
         ConfigurationSection border = guiConfig.getConfigurationSection(guiId + ".border");
         if (border != null) {
-            fillBorder(buildItem(border));
+            fillBorder(buildItem(border, guiId + ".border", null));
         }
     }
 
     /**
-     * 根据配置节构建物品。
+     * 根据配置节构建物品，文案优先取语言文件。
      */
-    protected ItemStack buildItem(ConfigurationSection section) {
+    protected ItemStack buildItem(ConfigurationSection section, String langPath, String fallbackName) {
         String materialName = section.getString("material", "STONE");
-        Material material = Material.matchMaterial(materialName);
+        Material material = ItemUtil.matchMaterial(materialName);
         if (material == null) material = Material.STONE;
 
-        int amount = section.getInt("amount", 1);
+        int amount = Math.max(1, Math.min(section.getInt("amount", 1), material.getMaxStackSize()));
         ItemStack item = new ItemStack(material, amount);
         ItemMeta meta = item.getItemMeta();
 
         if (meta != null) {
-            // 名称
-            String name = section.getString("name");
+            String name = plugin.getMessageManager().guiRaw(langPath + ".name");
+            if (name == null) {
+                name = section.getString("name", fallbackName);
+            }
             if (name != null && !name.isEmpty()) {
                 meta.displayName(StringUtil.toComponent(name));
             }
 
-            // Lore
-            List<String> lore = section.getStringList("lore");
+            List<Component> lore = plugin.getMessageManager().guiList(langPath + ".lore");
+            if (lore.isEmpty()) {
+                lore = section.getStringList("lore").stream().map(StringUtil::toComponent).toList();
+            }
             if (!lore.isEmpty()) {
-                meta.lore(lore.stream().map(StringUtil::toComponent).toList());
+                meta.lore(lore);
             }
 
-            // Custom Model Data
             int cmd = section.getInt("custom-model-data", 0);
             if (cmd > 0) {
                 meta.setCustomModelData(cmd);
@@ -126,6 +138,7 @@ public abstract class ConfigurableGUI implements InventoryHolder {
      * 填充边框。
      */
     protected void fillBorder(ItemStack borderItem) {
+        this.borderItem = borderItem;
         for (int i = 0; i < rows * 9; i++) {
             if (i < 9 || i >= (rows - 1) * 9 || i % 9 == 0 || i % 9 == 8) {
                 if (inventory.getItem(i) == null) {
@@ -133,6 +146,23 @@ public abstract class ConfigurableGUI implements InventoryHolder {
                 }
             }
         }
+    }
+
+    /**
+     * 移除某个槽位的条目，若该槽位属于边框则回填边框物品。
+     */
+    protected void clearSlot(int slot) {
+        inventory.setItem(slot, null);
+        slotActions.remove(slot);
+        slotData.remove(slot);
+        if (borderItem != null && isBorderSlot(slot)) {
+            inventory.setItem(slot, borderItem);
+        }
+    }
+
+    private boolean isBorderSlot(int slot) {
+        if (slot < 0 || slot >= rows * 9) return false;
+        return slot < 9 || slot >= (rows - 1) * 9 || slot % 9 == 0 || slot % 9 == 8;
     }
 
     /**
@@ -163,9 +193,12 @@ public abstract class ConfigurableGUI implements InventoryHolder {
     }
 
     /**
-     * 处理点击事件。
+     * 默认取消点击，子类按需处理动作。
      */
-    public abstract void onClick(InventoryClickEvent event);
+    @Override
+    public void onClick(InventoryClickEvent event) {
+        event.setCancelled(true);
+    }
 
     /**
      * 获取指定 slot 的动作。
