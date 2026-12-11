@@ -33,7 +33,7 @@ public final class Currency {
     public static Currency fromConfig(YamlConfiguration config) {
         String id = config.getString("currency.id", "coin");
         String displayName = config.getString("currency.display-name", "金币");
-        String symbol = config.getString("currency.symbol", "&6⛁");
+        String symbol = config.getString("currency.symbol", "<gold>⛁");
         String format = config.getString("currency.format", "%symbol%%amount%");
         int decimalPlaces = config.getInt("currency.decimal-places", 0);
         double startingBalance = config.getDouble("currency.starting-balance", 100.0);
@@ -91,9 +91,15 @@ public final class Currency {
 
     /**
      * 按小数位格式化数字，添加千位分隔符。
+     *
+     * <p>配置的小数位为 0 时，只有金额确实没有小数部分才显示成整数；
+     * 0.1 这类小额会强制保留两位小数，避免「0.1 被显示成 0」。</p>
      */
     private String formatDecimal(double amount) {
         if (decimalPlaces <= 0) {
+            if (net.sakurain.mc.easyeconomy.util.StringUtil.hasFraction(amount)) {
+                return new java.text.DecimalFormat("#,##0.00").format(amount);
+            }
             long value = Math.round(amount);
             return String.format("%,d", value);
         } else {

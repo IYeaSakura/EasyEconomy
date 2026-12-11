@@ -27,7 +27,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 public class BalanceManager {
 
     private final EasyEconomy plugin;
-    private final Currency currency;
+    private volatile Currency currency;
     private final BalanceDAO balanceDAO;
 
     /** 内存缓存：UUID → 余额 */
@@ -42,6 +42,10 @@ public class BalanceManager {
     /** 异步写入线程 */
     private Thread flushThread;
     private volatile boolean running = true;
+    private volatile boolean started = false;
+
+    /** 单批写入条数 */
+    private static final int BATCH_SIZE = 200;
 
     public BalanceManager(EasyEconomy plugin, Currency currency, BalanceDAO balanceDAO) {
         this.plugin = plugin;
@@ -53,6 +57,11 @@ public class BalanceManager {
      * 启动异步刷新线程。
      */
     public void start() {
+        if (started) {
+            return;
+        }
+        started = true;
+        running = true;
         long intervalMs = plugin.getConfigManager().getInt("cache.flush-interval-minutes", 5) * 60L * 1000L;
         flushThread = new Thread(() -> {
             while (running) {
@@ -72,14 +81,24 @@ public class BalanceManager {
 
     /**
      * 停止刷新线程并执行最终 flush。
+     * 最后一次写入是同步的：此时插件已进入停用流程，调度器不会再执行新任务。
      */
     public void shutdown() {
+        if (!started) {
+            return;
+        }
         running = false;
+        started = false;
         if (flushThread != null) {
             flushThread.interrupt();
+            flushThread = null;
         }
-        flush();
+        flushSync();
         plugin.getLogger().info("BalanceManager shutdown, final flush completed.");
+    }
+
+    public boolean isRunning() {
+        return started;
     }
 
     // ==================== 查询操作 ====================
@@ -236,53 +255,80 @@ public class BalanceManager {
     }
 
     /**
-     * 玩家退出时：标记脏数据（等待批量写入），可选择立即移除缓存。
+     * 玩家退出时：标记脏数据（等待批量写入）。
+     * 当缓存超过配置上限时，把该玩家余额立即落库并移出内存，避免无限增长。
      */
-    public void unloadPlayer(UUID uuid, boolean removeFromCache) {
+    public void unloadPlayer(UUID uuid) {
         markDirty(uuid);
-        if (removeFromCache) {
+
+        int maxSize = plugin.getConfigManager().getInt("cache.balance.maximum-size", 10000);
+        if (maxSize > 0 && cache.size() > maxSize) {
+            flushPlayerSync(uuid);
             cache.remove(uuid);
         }
+    }
+
+    /**
+     * 兼容旧调用：removeFromCache 为 true 时强制移出缓存（会先落库）。
+     */
+    public void unloadPlayer(UUID uuid, boolean removeFromCache) {
+        if (removeFromCache) {
+            markDirty(uuid);
+            flushPlayerSync(uuid);
+            cache.remove(uuid);
+            return;
+        }
+        unloadPlayer(uuid);
     }
 
     // ==================== 批量持久化 ====================
 
     /**
-     * 将所有脏数据写入数据库。
+     * 异步批量写入（周期性调用，不阻塞主线程）。
+     * 真正的写入在异步任务里同步完成，避免主线程做 IO。
      */
     public void flush() {
-        if (dirtySet.isEmpty()) return;
-
-        java.util.List<UUID> batch = new java.util.ArrayList<>(200);
-        dirtyQueue.drainTo(batch, 200);
-
-        if (batch.isEmpty()) return;
-
-        // 从 dirtySet 中移除已取出的 UUID
-        batch.forEach(dirtySet::remove);
-
-        // 收集当前余额
-        Map<UUID, Double> toWrite = new ConcurrentHashMap<>();
-        for (UUID uuid : batch) {
-            Double balance = cache.get(uuid);
-            if (balance != null) {
-                toWrite.put(uuid, balance);
-            }
+        if (dirtySet.isEmpty() || !running) {
+            return;
         }
+        plugin.getServer().getAsyncScheduler().runNow(plugin, t -> flushSync());
+    }
 
-        if (toWrite.isEmpty()) return;
+    /**
+     * 同步写入当前所有脏数据，调用线程即写入线程。
+     * 关服时必须走这里：插件停用后调度器不会再执行排队的任务。
+     */
+    public void flushSync() {
+        while (true) {
+            java.util.List<UUID> batch = new java.util.ArrayList<>(BATCH_SIZE);
+            dirtyQueue.drainTo(batch, BATCH_SIZE);
+            if (batch.isEmpty()) {
+                return;
+            }
 
-        // 异步写入（Paper AsyncScheduler，数据库操作不占用主线程）
-        plugin.getServer().getAsyncScheduler().runNow(plugin, t -> {
+            batch.forEach(dirtySet::remove);
+
+            Map<UUID, Double> toWrite = new java.util.HashMap<>(batch.size());
+            for (UUID uuid : batch) {
+                Double balance = cache.get(uuid);
+                if (balance != null) {
+                    toWrite.put(uuid, balance);
+                }
+            }
+            if (toWrite.isEmpty()) {
+                continue;
+            }
+
             try {
                 balanceDAO.batchUpsert(toWrite);
                 plugin.getLogger().fine("Flushed " + toWrite.size() + " balances to database.");
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to flush balances: " + e.getMessage());
-                // 重新标记为脏数据，下次重试
+                // 重新标记为脏数据，下次重试；直接返回避免在异常状态下死循环
                 toWrite.keySet().forEach(this::markDirty);
+                return;
             }
-        });
+        }
     }
 
     /**
@@ -290,21 +336,49 @@ public class BalanceManager {
      */
     public void flushPlayer(UUID uuid) {
         Double balance = cache.get(uuid);
-        if (balance == null) return;
+        if (balance == null) {
+            return;
+        }
 
-        plugin.getServer().getAsyncScheduler().runNow(plugin, t -> {
-            try {
-                balanceDAO.upsert(uuid, balance);
-                dirtySet.remove(uuid);
-                dirtyQueue.remove(uuid);
-            } catch (SQLException e) {
-                plugin.getLogger().severe("Failed to flush player " + uuid + ": " + e.getMessage());
-                markDirty(uuid);
-            }
-        });
+        plugin.getServer().getAsyncScheduler().runNow(plugin, t -> flushPlayerSync(uuid));
+    }
+
+    /**
+     * 同步写入单个玩家的余额。
+     */
+    public void flushPlayerSync(UUID uuid) {
+        Double balance = cache.get(uuid);
+        if (balance == null) {
+            return;
+        }
+        try {
+            balanceDAO.upsert(uuid, balance);
+            dirtySet.remove(uuid);
+            dirtyQueue.remove(uuid);
+        } catch (SQLException e) {
+            plugin.getLogger().severe("Failed to flush player " + uuid + ": " + e.getMessage());
+            markDirty(uuid);
+        }
     }
 
     // ==================== 内部方法 ====================
+
+    /**
+     * 记录一份余额快照。
+     *
+     * <p>使用外部经济插件（Vault）时，本插件没有真实余额表，
+     * 但余额排行榜仍需要玩家名与余额，因此把外部余额同步到本地表里。</p>
+     */
+    public void recordSnapshot(UUID uuid, String name, double balance) {
+        plugin.getServer().getAsyncScheduler().runNow(plugin, t -> {
+            try {
+                balanceDAO.upsertSnapshot(uuid, name, balance);
+            } catch (SQLException e) {
+                plugin.getLogger().warning("Failed to record balance snapshot for " + uuid
+                        + ": " + e.getMessage());
+            }
+        });
+    }
 
     private void markDirty(UUID uuid) {
         if (dirtySet.add(uuid)) {
@@ -360,11 +434,20 @@ public class BalanceManager {
         loadPlayer(player.getUniqueId());
     }
 
-    public void unloadPlayer(Player player, boolean removeFromCache) {
-        unloadPlayer(player.getUniqueId(), removeFromCache);
+    public void unloadPlayer(Player player) {
+        unloadPlayer(player.getUniqueId());
     }
 
     public Currency getCurrency() {
         return currency;
+    }
+
+    /**
+     * 重载配置后更新货币定义（不影响已缓存的余额）。
+     */
+    public void updateCurrency(Currency currency) {
+        if (currency != null) {
+            this.currency = currency;
+        }
     }
 }

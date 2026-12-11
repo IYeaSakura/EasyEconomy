@@ -132,4 +132,61 @@ public class BalanceDAO {
         }
         return result;
     }
+
+    /**
+     * 写入余额快照。
+     *
+     * <p>使用外部经济插件（Vault）时，本插件不保存真实余额，这里记录一份快照，
+     * 让余额排行榜依然能列出玩家名与余额。</p>
+     *
+     * @param name 玩家名，可为 null（保留原有名字）
+     */
+    public void upsertSnapshot(UUID uuid, String name, double balance) throws SQLException {
+        String sql;
+        if (databaseManager.getType() == net.sakurain.mc.easyeconomy.database.DatabaseType.MYSQL) {
+            sql = "INSERT INTO player_balances (player_uuid, name, balance, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP) " +
+                  "ON DUPLICATE KEY UPDATE balance = VALUES(balance), " +
+                  "name = COALESCE(VALUES(name), name), updated_at = CURRENT_TIMESTAMP";
+        } else {
+            sql = "INSERT INTO player_balances (player_uuid, name, balance, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP) " +
+                  "ON CONFLICT(player_uuid) DO UPDATE SET balance = excluded.balance, " +
+                  "name = COALESCE(excluded.name, player_balances.name), updated_at = CURRENT_TIMESTAMP";
+        }
+
+        try (Connection conn = databaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, name);
+            ps.setDouble(3, balance);
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * 读取全部余额快照（外部经济插件模式下的排行榜数据源）。
+     */
+    public java.util.List<BalanceEntry> findAllSnapshots() throws SQLException {
+        java.util.List<BalanceEntry> result = new java.util.ArrayList<>();
+        String sql = "SELECT player_uuid, name, balance FROM player_balances";
+        try (Connection conn = databaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                UUID uuid;
+                try {
+                    uuid = UUID.fromString(rs.getString("player_uuid"));
+                } catch (IllegalArgumentException e) {
+                    continue;
+                }
+                result.add(new BalanceEntry(uuid, rs.getString("name"), rs.getDouble("balance")));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 一条余额记录（UUID + 名字 + 余额）。
+     */
+    public record BalanceEntry(UUID uuid, String name, double balance) {
+    }
 }
