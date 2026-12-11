@@ -11,15 +11,18 @@
     <packaging>jar</packaging>
 
     <name>EasyEconomy</name>
-    <description>A high-performance virtual currency economy plugin for PaperMC 26.1.2</description>
+    <description>A high-performance virtual currency economy plugin for PaperMC 1.20.1 - 26.3</description>
 
     <properties>
-        <maven.compiler.source>25</maven.compiler.source>
-        <maven.compiler.target>25</maven.compiler.target>
+        <!-- 以 1.20.1 作为编译基线，产出 Java 17 字节码：
+             1.20.1 服务端运行 Java 17+，26.x 服务端运行 Java 25，
+             较新的 JVM 可以加载较旧的 class 文件，因此同一个 JAR 覆盖整个区间。
+             不要改成较新的 API：一旦用了 1.20.1 里不存在的类或方法，旧核心就无法加载。 -->
+        <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <!-- 固定最低支持版本的最新 stable 构建，保证同时兼容 Paper 26.1.2 与 26.2。
-             不要使用版本范围：会解析到 26.3 alpha 等未发布通道的构建。 -->
-        <paper.api.version>26.1.2.build.74-stable</paper.api.version>
+        <!-- 编译基线固定为最低支持版本（1.20.1），只使用该版本已存在的 API -->
+        <paper.api.version>1.20.1-R0.1-SNAPSHOT</paper.api.version>
+        <vault.api.version>1.7</vault.api.version>
     </properties>
 
     <repositories>
@@ -27,15 +30,33 @@
             <id>papermc</id>
             <url>https://repo.papermc.io/repository/maven-public/</url>
         </repository>
+        <repository>
+            <id>jitpack</id>
+            <url>https://jitpack.io</url>
+        </repository>
     </repositories>
 
     <dependencies>
-        <!-- Paper API -->
+        <!-- Paper API：编译基线 1.20.1，运行时可覆盖 1.20.1 - 26.3 -->
         <dependency>
             <groupId>io.papermc.paper</groupId>
             <artifactId>paper-api</artifactId>
             <version>${paper.api.version}</version>
             <scope>provided</scope>
+        </dependency>
+
+        <!-- Vault API：仅编译期使用，运行期由服务器上的 Vault 插件提供 -->
+        <dependency>
+            <groupId>com.github.MilkBowl</groupId>
+            <artifactId>VaultAPI</artifactId>
+            <version>${vault.api.version}</version>
+            <scope>provided</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.bukkit</groupId>
+                    <artifactId>bukkit</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <!-- MySQL Connector (optional) -->
@@ -62,8 +83,7 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.13.0</version>
                 <configuration>
-                    <source>25</source>
-                    <target>25</target>
+                    <release>17</release>
                     <compilerArgs>
                         <arg>-parameters</arg>
                     </compilerArgs>

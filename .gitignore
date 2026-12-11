@@ -3,6 +3,9 @@ AGENTS.md
 .doc/
 .jdk/
 
+# 本机的 agent 工作目录：只放本地笔记与中间状态，插件从不读取它
+.workbuddy/
+
 # ===== Maven =====
 target/
 pom.xml.tag
