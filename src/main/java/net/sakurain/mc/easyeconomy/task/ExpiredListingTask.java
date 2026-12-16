@@ -2,14 +2,12 @@ package net.sakurain.mc.easyeconomy.task;
 
 import net.sakurain.mc.easyeconomy.EasyEconomy;
 import net.sakurain.mc.easyeconomy.feature.Feature;
-import net.sakurain.mc.easyeconomy.model.ListingStatus;
-import net.sakurain.mc.easyeconomy.model.MailboxEntry;
-import net.sakurain.mc.easyeconomy.model.MailboxType;
 import net.sakurain.mc.easyeconomy.model.PlayerListing;
 
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 过期上架物品处理任务。
@@ -38,35 +36,41 @@ public class ExpiredListingTask {
         int durationHours = plugin.getConfigManager().getInt("trade.market.listing-duration-hours", 24);
         LocalDateTime expireBefore = LocalDateTime.now().minusHours(durationHours);
 
+        List<PlayerListing> expired;
         try {
-            List<PlayerListing> expired = plugin.getDatabaseManager().getPlayerListingDAO()
-                    .findExpired(expireBefore);
-            for (PlayerListing listing : expired) {
-                MailboxEntry entry = new MailboxEntry(
-                        listing.getSeller(),
-                        MailboxType.ITEM,
-                        listing.getItemType(),
-                        listing.getItemAmount(),
-                        listing.getItemData(),
-                        0,
-                        false,
-                        LocalDateTime.now()
-                );
-                plugin.getDatabaseManager().getMailboxDAO().insert(entry);
-                plugin.getDatabaseManager().getPlayerListingDAO()
-                        .updateStatus(listing.getId(), ListingStatus.EXPIRED);
-
-                org.bukkit.entity.Player seller = plugin.getServer().getPlayer(listing.getSeller());
-                if (seller != null && seller.isOnline()) {
-                    plugin.getServer().getGlobalRegionScheduler().run(plugin, t ->
-                            plugin.getMessageManager().send(seller, "listing-expired"));
-                }
-            }
-            if (!expired.isEmpty()) {
-                plugin.getLogger().info("Expired " + expired.size() + " listings.");
-            }
+            expired = plugin.getDatabaseManager().getPlayerListingDAO().findExpired(expireBefore);
         } catch (SQLException e) {
-            plugin.getLogger().severe("Failed to process expired listings: " + e.getMessage());
+            plugin.getLogger().severe("Failed to query expired listings: " + e.getMessage());
+            return;
+        }
+
+        int handled = 0;
+        for (PlayerListing listing : expired) {
+            // 逐条独立处理：单条失败不影响其余挂单的过期回信
+            boolean ok;
+            try {
+                ok = plugin.getTransactionManager().expireListing(listing);
+            } catch (RuntimeException e) {
+                plugin.getLogger().severe("Failed to expire listing #" + listing.getId() + ": " + e.getMessage());
+                continue;
+            }
+            if (!ok) {
+                continue;
+            }
+            handled++;
+
+            UUID sellerId = listing.getSeller();
+            // 通知在主线程/玩家自身区域线程完成，避免异步线程访问 Bukkit 玩家 API
+            plugin.getServer().getGlobalRegionScheduler().run(plugin, t -> {
+                org.bukkit.entity.Player seller = plugin.getServer().getPlayer(sellerId);
+                if (seller != null && seller.isOnline()) {
+                    seller.getScheduler().run(plugin,
+                            task -> plugin.getMessageManager().send(seller, "listing-expired"), null);
+                }
+            });
+        }
+        if (handled > 0) {
+            plugin.getLogger().info("Expired " + handled + " listings.");
         }
     }
 }

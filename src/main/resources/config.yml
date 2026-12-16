@@ -53,8 +53,9 @@ trade:
   player-trade:
     # 请求超时时间（秒）
     request-timeout-seconds: 60
-    # 双方最大距离（格），超出无法发起交易
-    max-distance: 10.0
+    # 双方最大距离（格）。0 = 不限距离（默认，跨世界也能交易）
+    # 设成大于 0 时，跨世界一律视为超出距离，因为不同世界的坐标没有可比性
+    max-distance: 0
     # 交易税率（0-100），对交易界面里放入的货币生效
     # 玩家之间的交易默认不扣税（0.00），需要收税时自行改成大于 0 的值
     tax-percent: 0.00
@@ -66,12 +67,13 @@ trade:
     allow-self-trade: true
     # 倒计时音效：双方都准备后每秒播放一次「叮」，让玩家不必盯着界面也知道还剩几秒
     # name 用 Bukkit 的 Sound 枚举名；写错时会退回 BLOCK_NOTE_BLOCK_PLING 并打一条警告
-    # 音调 pitch 越高越清脆，1.0 为原声
+    # 音调 pitch 越高越清脆，1.0 为原声；final-pitch 是最后一秒那一声的音调（更高更醒目）
     countdown-sound:
       enabled: true
       name: BLOCK_NOTE_BLOCK_PLING
       volume: 1.0
       pitch: 1.2
+      final-pitch: 1.8
 
   # 玩家市场（挂单交易）
   market:
@@ -109,6 +111,19 @@ trade:
   history:
     # /shop history 显示条数
     max-records: 20
+
+# ===== 死亡惩罚 =====
+# 玩家死亡时随机扣除一定数量的货币；余额不足时扣到 0 为止，不会变成负数
+death-penalty:
+  # 是否启用死亡惩罚
+  enabled: true
+  # 随机扣除的最小 / 最大金额（包含两端），默认每次 300-500
+  min: 300
+  max: 500
+  # 创造 / 旁观模式死亡时不扣钱（方便管理员测试）
+  ignore-creative: true
+  # 拥有该权限的玩家免除死亡惩罚；留空表示不启用权限豁免
+  exempt-permission: ""
 
 # ===== 信箱 =====
 mailbox:

@@ -48,7 +48,7 @@ public class TradeManager {
      */
     public TradeResult sendRequest(Player requester, Player target) {
         if (!plugin.getFeatures().isEnabled(Feature.PLAYER_TRADE)) {
-            return TradeResult.fail("feature-disabled");
+            return TradeResult.fail("feature-disabled", "feature", Feature.PLAYER_TRADE.getDisplayName());
         }
 
         if (requester.equals(target)) {
@@ -68,10 +68,17 @@ public class TradeManager {
             return TradeResult.fail("trade-busy");
         }
 
-        double maxDistance = plugin.getConfigManager().getDouble("trade.player-trade.max-distance", 10.0);
-        if (!requester.getWorld().equals(target.getWorld())
-                || requester.getLocation().distance(target.getLocation()) > maxDistance) {
-            return TradeResult.fail("trade-too-far");
+        // 距离上限为 0 表示完全不限距离（默认），连跨世界也放行：交易界面里交换的是物品数据，
+        // 两个人不必站在附近。只有配置成大于 0 时才做校验，此时跨世界等同于超距，
+        // 因为两个世界的坐标没有可比性。
+        double maxDistance = plugin.getConfigManager().getDouble("trade.player-trade.max-distance", 0.0);
+        if (maxDistance > 0) {
+            if (!requester.getWorld().equals(target.getWorld())) {
+                return TradeResult.fail("trade-cross-world");
+            }
+            if (requester.getLocation().distance(target.getLocation()) > maxDistance) {
+                return TradeResult.fail("trade-too-far");
+            }
         }
 
         long timeoutMs = plugin.getConfigManager().getInt("trade.player-trade.request-timeout-seconds", 60) * 1000L;
@@ -79,9 +86,34 @@ public class TradeManager {
         pendingRequests.put(requester.getUniqueId(), request);
 
         plugin.getMessageManager().send(requester, "trade-request-sent", "player", target.getName());
+        // 被请求方直接在聊天栏里点【接受】/【拒绝】（消息本身带可点击按钮），不再弹界面
         plugin.getMessageManager().send(target, "trade-request-received", "player", requester.getName());
 
         return TradeResult.success();
+    }
+
+    /**
+     * 打开交易界面。被请求方点【接受】后，双方同时进入交易界面。
+     */
+    public void openTradeViews(Player player) {
+        TradeSession session = activeSessions.get(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        if (session.isSelfTrade()) {
+            // 自助交易只有一个人，只开一个界面，左右两侧都由本人操作
+            new TradeGUI(player, session).open();
+            return;
+        }
+
+        Player other = plugin.getServer().getPlayer(session.getOtherPlayer(player.getUniqueId()));
+        if (other == null) {
+            cancelTrade(player);
+            return;
+        }
+
+        new TradeGUI(player, session).open();
+        new TradeGUI(other, session).open();
     }
 
     /**
@@ -137,11 +169,17 @@ public class TradeManager {
 
         Player requester = plugin.getServer().getPlayer(request.requester);
         if (requester == null || !requester.isOnline()) {
-            pendingRequests.remove(request.requester);
+            pendingRequests.remove(request.requester, request);
             return TradeResult.fail("invalid-player");
         }
 
-        pendingRequests.remove(request.requester);
+        // 任一方已经在其他交易会话中：拒绝接受，避免覆盖现有会话或让双方卡在错误界面
+        if (isInTrade(requester.getUniqueId()) || isInTrade(accepter.getUniqueId())) {
+            pendingRequests.remove(request.requester, request);
+            return TradeResult.fail("trade-busy");
+        }
+
+        pendingRequests.remove(request.requester, request);
         TradeSession session = new TradeSession(requester.getUniqueId(), accepter.getUniqueId());
         activeSessions.put(requester.getUniqueId(), session);
         activeSessions.put(accepter.getUniqueId(), session);
@@ -186,8 +224,8 @@ public class TradeManager {
         }
         plugin.getMessageManager().send(player, "trade-cancelled");
 
-        activeSessions.remove(session.player1);
-        activeSessions.remove(session.player2);
+        activeSessions.remove(session.player1, session);
+        activeSessions.remove(session.player2, session);
 
         return TradeResult.success();
     }
@@ -229,12 +267,8 @@ public class TradeManager {
         }
 
         if (session.player1Ready && session.player2Ready) {
-            if (!hasAnythingToTrade(session)) {
-                // 两边都没有放东西，没什么可交易的
-                resetReadiness(session);
-                TradeGUI.refreshSession(session);
-                return TradeResult.fail("trade-empty");
-            }
+            // 空交易也放行：双方什么都没放就点准备，倒计时照走，成交时不发生任何转移。
+            // 这样玩家可以拿它当"握手"或纯聊天用，也方便服主在没有第二个人的情况下测流程。
             startCountdown(session);
         } else {
             TradeGUI.refreshSession(session);
@@ -307,8 +341,8 @@ public class TradeManager {
             return;
         }
 
-        activeSessions.remove(session.player1);
-        activeSessions.remove(session.player2);
+        activeSessions.remove(session.player1, session);
+        activeSessions.remove(session.player2, session);
         session.countdownActive = false;
 
         plugin.getMessageManager().send(player, messageKey);
@@ -327,7 +361,7 @@ public class TradeManager {
     private void startCountdown(TradeSession session) {
         session.countdownActive = true;
         session.countdownRemaining = 5;
-        playCountdownSound(session);
+        playCountdownSound(session, 5);
         TradeGUI.refreshSession(session);
         scheduleCountdownTick(session, 5);
     }
@@ -336,9 +370,11 @@ public class TradeManager {
      * 倒计时音效：每秒给双方播放一次「叮」，让玩家不用盯着界面也知道还剩几秒。
      *
      * <p>声音名、音量、音调都来自 {@code trade.player-trade.countdown-sound.*}。
-     * 枚举名写错时退回音符盒的清脆声，并且只警告一次，避免一个笔误让倒计时静音。</p>
+     * 最后一秒（{@code remaining <= 1}）改用更高音调 {@code final-pitch}，
+     * 让「马上成交」从听觉上就能分辨出来。枚举名写错时退回音符盒的清脆声，
+     * 并且只警告一次，避免一个笔误让倒计时静音。</p>
      */
-    private void playCountdownSound(TradeSession session) {
+    private void playCountdownSound(TradeSession session, int remaining) {
         if (!plugin.getConfigManager().getBoolean("trade.player-trade.countdown-sound.enabled", true)) {
             return;
         }
@@ -348,6 +384,10 @@ public class TradeManager {
                 .getDouble("trade.player-trade.countdown-sound.volume", 1.0D);
         float pitch = (float) plugin.getConfigManager()
                 .getDouble("trade.player-trade.countdown-sound.pitch", 1.2D);
+        if (remaining <= 1) {
+            pitch = (float) plugin.getConfigManager()
+                    .getDouble("trade.player-trade.countdown-sound.final-pitch", 1.8D);
+        }
 
         Sound sound;
         try {
@@ -388,14 +428,38 @@ public class TradeManager {
             if (session.countdownRemaining <= 0) {
                 session.countdownRemaining = 0;
                 session.countdownActive = false;
-                executeTrade(session);
+                TradeResult result = executeTrade(session);
+                if (!result.success) {
+                    notifyCountdownFailure(session, result);
+                }
                 return;
             }
 
-            playCountdownSound(session);
+            playCountdownSound(session, session.countdownRemaining);
             TradeGUI.refreshSession(session);
             scheduleCountdownTick(session, session.countdownRemaining);
         }, 20L);
+    }
+
+    /**
+     * 倒计时归零但成交校验失败（余额不足、背包已满等）时通知双方并刷新界面，
+     * 避免玩家只看到倒计时结束却没有任何反馈、界面还停留在“已准备”。
+     */
+    private void notifyCountdownFailure(TradeSession session, TradeResult result) {
+        if (result.messageKey != null) {
+            Set<UUID> targets = new LinkedHashSet<>();
+            targets.add(session.player1);
+            targets.add(session.player2);
+            for (UUID id : targets) {
+                Player player = plugin.getServer().getPlayer(id);
+                if (player != null && player.isOnline()) {
+                    plugin.getMessageManager().send(player, result.messageKey, result.placeholders);
+                }
+            }
+        }
+        if (isSessionActive(session)) {
+            TradeGUI.refreshSession(session);
+        }
     }
 
     /**
@@ -403,14 +467,6 @@ public class TradeManager {
      */
     private boolean isSessionActive(TradeSession session) {
         return !session.completed && activeSessions.get(session.player1) == session;
-    }
-
-    /**
-     * 交易中是否有货币或物品。
-     */
-    private boolean hasAnythingToTrade(TradeSession session) {
-        return session.player1Coins > 0 || session.player2Coins > 0
-                || !session.player1Items.isEmpty() || !session.player2Items.isEmpty();
     }
 
     /**
@@ -461,18 +517,27 @@ public class TradeManager {
         double taxPercent = Math.max(0, Math.min(100, plugin.getConfigManager()
                 .getDouble("trade.player-trade.tax-percent", 0)));
 
+        // 先完成双方扣款，再向对方入账：任何一方扣款失败时把已扣的那笔原路退回，
+        // 避免出现第一笔已转给对方、第二笔失败后只剩单边到账无法回滚的情况。
+        boolean player1Paid = false;
         if (session.player1Coins > 0) {
-            if (!payTrade(session.player1, session.player2, session.player1Coins, taxPercent, player2.getName())) {
+            if (!economy.withdraw(session.player1, session.player1Coins, "Trade with " + player2.getName())) {
                 resetReadiness(session);
                 return TradeResult.fail("trade-insufficient-balance");
             }
+            player1Paid = true;
         }
         if (session.player2Coins > 0) {
-            if (!payTrade(session.player2, session.player1, session.player2Coins, taxPercent, player1.getName())) {
+            if (!economy.withdraw(session.player2, session.player2Coins, "Trade with " + player1.getName())) {
+                if (player1Paid) {
+                    economy.deposit(session.player1, session.player1Coins, "Trade refund");
+                }
                 resetReadiness(session);
                 return TradeResult.fail("trade-insufficient-balance");
             }
         }
+        deliverTrade(session.player1, session.player2, session.player1Coins, taxPercent, player2.getName());
+        deliverTrade(session.player2, session.player1, session.player2Coins, taxPercent, player1.getName());
 
         for (ItemStack item : session.player1Items) {
             InventoryUtil.giveItems(player2, item.clone());
@@ -481,13 +546,18 @@ public class TradeManager {
             InventoryUtil.giveItems(player1, item.clone());
         }
 
-        // 写入交易记录，管理员可以在 /shop history 中核对这次交易
+        // 写入交易记录，管理员可以在 /shop history 中核对这次交易。
+        // 空交易（双方什么都没放）不写流水，免得把一次"握手"塞进历史记录里。
         double totalCoins = session.player1Coins + session.player2Coins;
-        plugin.getTransactionManager().recordDirectTrade(
-                session.player1, player1.getName(),
-                session.player2, player2.getName(),
-                session.player1Items, session.player2Items,
-                totalCoins, totalCoins * taxPercent / 100.0);
+        boolean emptyTrade = totalCoins <= 0
+                && session.player1Items.isEmpty() && session.player2Items.isEmpty();
+        if (!emptyTrade) {
+            plugin.getTransactionManager().recordDirectTrade(
+                    session.player1, player1.getName(),
+                    session.player2, player2.getName(),
+                    session.player1Items, session.player2Items,
+                    totalCoins, totalCoins * taxPercent / 100.0);
+        }
 
         session.completed = true;
         cleanupSession(session);
@@ -514,20 +584,19 @@ public class TradeManager {
     }
 
     /**
-     * 交易内的货币转移，扣除配置的税费。
+     * 交易内的货币入账（在双方都已成功扣款之后调用），扣除配置的税费。
+     * 对方余额上限导致少入账时退回付款方，避免金额蒸发。
      */
-    private boolean payTrade(UUID from, UUID to, double amount, double taxPercent, String otherName) {
-        if (!economy.withdraw(from, amount, "Trade with " + otherName)) {
-            return false;
+    private void deliverTrade(UUID from, UUID to, double amount, double taxPercent, String otherName) {
+        if (amount <= 0) {
+            return;
         }
         double tax = amount * taxPercent / 100.0;
         double net = amount - tax;
         double paid = economy.deposit(to, net, "Trade with " + otherName);
         if (paid < net) {
-            // 对方余额上限导致少入账时退回付款方，避免金额蒸发
             economy.deposit(from, net - paid, "Trade refund");
         }
-        return true;
     }
 
     /**
@@ -555,8 +624,8 @@ public class TradeManager {
     }
 
     private void cleanupSession(TradeSession session) {
-        activeSessions.remove(session.player1);
-        activeSessions.remove(session.player2);
+        activeSessions.remove(session.player1, session);
+        activeSessions.remove(session.player2, session);
     }
 
     /**
@@ -593,6 +662,9 @@ public class TradeManager {
      * TradeGUI.onClose 负责把已放入的物品退还，因此这里只需清理会话状态。</p>
      */
     public void handleQuit(UUID uuid) {
+        // 清理界面引用，避免静态 map 残留已下线玩家
+        TradeGUI.forget(uuid);
+
         // 该玩家发出的请求，以及发给他的请求，一并移除
         pendingRequests.entrySet().removeIf(entry ->
                 entry.getKey().equals(uuid) || entry.getValue().target.equals(uuid));
@@ -603,7 +675,7 @@ public class TradeManager {
         }
 
         UUID otherId = session.getOtherPlayer(uuid);
-        activeSessions.remove(otherId);
+        activeSessions.remove(otherId, session);
 
         // 自助交易时对方就是自己，不必再发通知
         if (otherId.equals(uuid)) {
@@ -621,14 +693,21 @@ public class TradeManager {
      */
     public void cleanupExpiredRequests() {
         pendingRequests.entrySet().removeIf(entry -> {
-            if (entry.getValue().isExpired()) {
-                Player requester = plugin.getServer().getPlayer(entry.getKey());
-                if (requester != null) {
-                    plugin.getMessageManager().send(requester, "trade-timeout");
-                }
-                return true;
+            TradeRequest request = entry.getValue();
+            if (!request.isExpired()) {
+                return false;
             }
-            return false;
+
+            // 请求是双向的，两边都要收到超时提示：只通知发起方的话，被请求方会以为还能点按钮
+            Player requester = plugin.getServer().getPlayer(request.requester);
+            if (requester != null) {
+                plugin.getMessageManager().send(requester, "trade-timeout");
+            }
+            Player target = plugin.getServer().getPlayer(request.target);
+            if (target != null && !target.equals(requester)) {
+                plugin.getMessageManager().send(target, "trade-timeout");
+            }
+            return true;
         });
     }
 
@@ -696,24 +775,26 @@ public class TradeManager {
     public static class TradeResult {
         public final boolean success;
         public final String messageKey;
+        public final String[] placeholders;
         public final boolean waiting;
 
-        private TradeResult(boolean success, String messageKey, boolean waiting) {
+        private TradeResult(boolean success, String messageKey, String[] placeholders, boolean waiting) {
             this.success = success;
             this.messageKey = messageKey;
+            this.placeholders = placeholders == null ? new String[0] : placeholders;
             this.waiting = waiting;
         }
 
         public static TradeResult success() {
-            return new TradeResult(true, null, false);
+            return new TradeResult(true, null, null, false);
         }
 
-        public static TradeResult fail(String messageKey) {
-            return new TradeResult(false, messageKey, false);
+        public static TradeResult fail(String messageKey, String... placeholders) {
+            return new TradeResult(false, messageKey, placeholders, false);
         }
 
         public static TradeResult waiting() {
-            return new TradeResult(true, null, true);
+            return new TradeResult(true, null, null, true);
         }
     }
 }

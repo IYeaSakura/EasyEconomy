@@ -64,7 +64,7 @@ public class TransactionManager {
         if (material == null) {
             return TransactionResult.fail("listing-not-found");
         }
-        if (amount <= 0 || unitPrice < 0) {
+        if (amount <= 0 || !Double.isFinite(unitPrice) || unitPrice < 0) {
             return TransactionResult.fail("invalid-amount");
         }
 
@@ -136,7 +136,7 @@ public class TransactionManager {
         if (material == null) {
             return TransactionResult.fail("listing-not-found");
         }
-        if (amount <= 0 || unitPrice <= 0) {
+        if (amount <= 0 || !Double.isFinite(unitPrice) || unitPrice <= 0) {
             return TransactionResult.fail("invalid-price");
         }
 
@@ -207,7 +207,7 @@ public class TransactionManager {
         if (material == null) {
             return TransactionResult.fail("listing-not-found");
         }
-        if (unitPrice <= 0) {
+        if (!Double.isFinite(unitPrice) || unitPrice <= 0) {
             return TransactionResult.fail("invalid-price");
         }
 
@@ -280,6 +280,9 @@ public class TransactionManager {
         }
 
         double price = listing.getPrice();
+        if (!Double.isFinite(price) || price <= 0) {
+            return TransactionResult.fail("invalid-price");
+        }
         if (!economy.has(buyer.getUniqueId(), price)) {
             return TransactionResult.fail("not-enough-currency", "amount", economy.format(price));
         }
@@ -288,7 +291,20 @@ public class TransactionManager {
             return TransactionResult.fail("inventory-full");
         }
 
+        // 先在 SQL 层抢占挂单：只有仍为 ACTIVE 时才能改为 SOLD。
+        // 两个买家同时点击时只有一个能成功，另一个直接收到 listing-not-found，
+        // 不会出现两边各扣款、各拿一份货的复制问题。
+        try {
+            if (!listingDAO.updateStatusIfActive(listing.getId(), ListingStatus.SOLD)) {
+                return TransactionResult.fail("listing-not-found");
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().severe("Failed to claim listing #" + listingId + ": " + e.getMessage());
+            return TransactionResult.fail("listing-not-found");
+        }
+
         if (!economy.withdraw(buyer.getUniqueId(), price, "Player trade purchase: listing #" + listingId)) {
+            releaseListing(listing.getId(), ListingStatus.SOLD);
             return TransactionResult.fail("not-enough-currency", "amount", economy.format(price));
         }
 
@@ -300,14 +316,9 @@ public class TransactionManager {
         double paid = economy.deposit(listing.getSeller(), net, "Player trade sale: listing #" + listingId);
         deliverRemainder(listing.getSeller(), net - paid, "Player trade sale remainder: listing #" + listingId);
 
-        try {
-            listingDAO.updateStatus(listing.getId(), ListingStatus.SOLD);
-            recordTrade(TradeType.PLAYER_TRADE, buyer.getUniqueId(), buyer.getName(),
-                    listing.getSeller(), listing.getSellerName(), listing.getItemType(),
-                    listing.getItemAmount(), price, tax);
-        } catch (SQLException e) {
-            plugin.getLogger().severe("Failed to update listing status: " + e.getMessage());
-        }
+        recordTrade(TradeType.PLAYER_TRADE, buyer.getUniqueId(), buyer.getName(),
+                listing.getSeller(), listing.getSellerName(), listing.getItemType(),
+                listing.getItemAmount(), price, tax);
 
         return TransactionResult.success("listing-purchased",
                 "seller", listing.getSellerName(),
@@ -355,25 +366,92 @@ public class TransactionManager {
                 false,
                 LocalDateTime.now()
         );
+        // 先原子取消挂单，再放入信箱。顺序反过来会在并发成交后多出复制物品。
+        try {
+            if (!listingDAO.updateStatusIfActive(listing.getId(), ListingStatus.CANCELLED)) {
+                return TransactionResult.fail("listing-not-found");
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().severe("Failed to cancel listing #" + listingId + ": " + e.getMessage());
+            return TransactionResult.fail("listing-not-found");
+        }
         try {
             mailboxDAO.insert(entry);
-            listingDAO.updateStatus(listing.getId(), ListingStatus.CANCELLED);
         } catch (SQLException e) {
             plugin.getLogger().severe("Failed to cancel listing: " + e.getMessage());
+            // 回滚为 ACTIVE，避免挂单取消成功但物品未进信箱
+            releaseListing(listing.getId(), ListingStatus.CANCELLED);
             return TransactionResult.fail("listing-not-found");
         }
 
         return TransactionResult.success("listing-cancelled");
     }
 
+    /**
+     * 处理一条过期挂单：原子抢占为 EXPIRED 后退回信箱。
+     *
+     * <p>抢占失败（已被购买或取消）直接跳过；写信箱失败时把状态回滚为 ACTIVE，
+     * 供下一轮巡检重试，避免物品丢失或重复发放。</p>
+     *
+     * @return {@code true} 表示已过期并成功退还信箱
+     */
+    public boolean expireListing(PlayerListing listing) {
+        try {
+            if (!listingDAO.updateStatusIfActive(listing.getId(), ListingStatus.EXPIRED)) {
+                return false;
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().severe("Failed to expire listing #" + listing.getId() + ": " + e.getMessage());
+            return false;
+        }
+        MailboxEntry entry = new MailboxEntry(
+                listing.getSeller(),
+                MailboxType.ITEM,
+                listing.getItemType(),
+                listing.getItemAmount(),
+                listing.getItemData(),
+                0,
+                false,
+                LocalDateTime.now()
+        );
+        try {
+            mailboxDAO.insert(entry);
+            return true;
+        } catch (SQLException e) {
+            plugin.getLogger().severe("Failed to return expired listing #" + listing.getId() + ": " + e.getMessage());
+            releaseListing(listing.getId(), ListingStatus.EXPIRED);
+            return false;
+        }
+    }
+
+    /**
+     * 失败回滚：把挂单从 fromStatus 改回 ACTIVE。
+     */
+    private void releaseListing(int listingId, ListingStatus fromStatus) {
+        try {
+            if (!listingDAO.updateStatusIf(listingId, fromStatus, ListingStatus.ACTIVE)) {
+                plugin.getLogger().warning("Failed to release listing #" + listingId + " back to ACTIVE");
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().severe("Failed to release listing #" + listingId + ": " + e.getMessage());
+        }
+    }
+
     public TransactionResult createListing(Player seller, ItemStack item, double price) {
         if (!plugin.getFeatures().isEnabled(Feature.PLAYER_MARKET)) {
             return TransactionResult.fail("feature-disabled", "feature", Feature.PLAYER_MARKET.getDisplayName());
         }
+        if (!Double.isFinite(price) || price <= 0) {
+            return TransactionResult.fail("invalid-price");
+        }
 
-        if (item == null || item.getType().isAir()) {
+        // 以当前主手快照为准，确保写入数据库的物品与最终清空的主手是同一份数据，
+        // 避免调用方传入旧引用或中途换手导致删错物品。
+        ItemStack hand = seller.getInventory().getItemInMainHand();
+        if (hand == null || hand.getType().isAir()) {
             return TransactionResult.fail("hand-empty");
         }
+        item = hand;
 
         if (!plugin.getConfigManager().getBoolean("trade.market.allow-unstackable", false)
                 && item.getMaxStackSize() == 1) {
@@ -393,13 +471,14 @@ public class TransactionManager {
         // 否则余额为 0 的玩家连挂单都做不到
         String itemType = ItemUtil.getTypeId(item);
         int amount = item.getAmount();
+        String itemData = ItemCodec.encode(item.clone());
 
         PlayerListing listing = new PlayerListing(
                 seller.getUniqueId(),
                 seller.getName(),
                 itemType,
                 amount,
-                ItemCodec.encode(item),
+                itemData,
                 price,
                 LocalDateTime.now(),
                 ListingStatus.ACTIVE
@@ -454,23 +533,47 @@ public class TransactionManager {
      */
     private double taxOf(double amount, String path) {
         double percent = plugin.getConfigManager().getDouble(path, 0);
-        if (percent <= 0 || amount <= 0) {
+        if (!Double.isFinite(percent) || percent <= 0 || !Double.isFinite(amount) || amount <= 0) {
             return 0;
         }
         return amount * Math.min(100, percent) / 100.0;
     }
 
+    private static final int MAILBOX_MAX_ATTEMPTS = 5;
+
     /**
      * 余额上限导致无法入账的部分转入信箱，避免金额蒸发。
+     * 数据库写入放到异步线程执行，失败时重试，最终失败记录完整信息便于人工补救。
      */
     private void deliverRemainder(UUID playerUuid, double remainder, String reason) {
-        if (remainder <= 0.000001) {
+        if (!Double.isFinite(remainder) || remainder <= 0.000001) {
             return;
         }
+        if (!plugin.isEnabled()) {
+            plugin.getLogger().severe("Failed to deliver remainder to mailbox (plugin disabled); player="
+                    + playerUuid + ", amount=" + remainder + ", reason=" + reason);
+            return;
+        }
+        plugin.getServer().getAsyncScheduler().runNow(plugin,
+                task -> deliverRemainderAttempt(playerUuid, remainder, reason, 1));
+    }
+
+    private void deliverRemainderAttempt(UUID playerUuid, double remainder, String reason, int attempt) {
         try {
             mailboxDAO.depositCurrency(playerUuid, remainder);
         } catch (SQLException e) {
-            plugin.getLogger().severe("Failed to deliver remainder to mailbox: " + e.getMessage());
+            if (attempt < MAILBOX_MAX_ATTEMPTS && plugin.isEnabled()) {
+                long delaySeconds = 5L * attempt;
+                plugin.getLogger().warning("Failed to deliver remainder to mailbox (attempt " + attempt
+                        + "/" + MAILBOX_MAX_ATTEMPTS + "), retrying in " + delaySeconds + "s: " + e.getMessage());
+                plugin.getServer().getAsyncScheduler().runDelayed(plugin,
+                        task -> deliverRemainderAttempt(playerUuid, remainder, reason, attempt + 1),
+                        delaySeconds, java.util.concurrent.TimeUnit.SECONDS);
+            } else {
+                plugin.getLogger().severe("Failed to deliver remainder to mailbox after "
+                        + MAILBOX_MAX_ATTEMPTS + " attempts; player=" + playerUuid
+                        + ", amount=" + remainder + ", reason=" + reason + ": " + e.getMessage());
+            }
         }
     }
 

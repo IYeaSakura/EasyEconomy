@@ -77,6 +77,28 @@ public class ShopLimitTracker {
     }
 
     /**
+     * 按物品恢复用量，直接带上该物品自己的限购周期。
+     */
+    public void restore(ShopType shopType, String itemType, int used, int periodSeconds) {
+        restore(shopType, itemType, used, periodSeconds, LocalDateTime.now());
+    }
+
+    /**
+     * 按物品恢复用量，并尽量沿用原周期起点（最早一笔成交时间），避免重启后把周期整体顺延。
+     */
+    public void restore(ShopType shopType, String itemType, int used, int periodSeconds,
+                        LocalDateTime start) {
+        if (shopType == null || itemType == null || used <= 0 || periodSeconds <= 0) {
+            return;
+        }
+        Window window = new Window();
+        window.used = used;
+        window.start = start == null ? LocalDateTime.now() : start;
+        window.periodSeconds = periodSeconds;
+        windows.put(shopType.getKey() + ":" + itemType, window);
+    }
+
+    /**
      * 清空统计（导入价格表或重载配置时使用）。
      */
     public void clear() {

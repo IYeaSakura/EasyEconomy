@@ -61,20 +61,21 @@ One JAR across all versions, optional Vault economy integration, independently s
 - A listing sells the **whole stack** in your main hand, so the GUI shows the **total price** only — never a unit price
 
 ### Player Trade (/trade)
-- Send, accept, and deny trade requests to nearby players
-- Request timeout (60s default) and distance limit (10 blocks default, cross-world blocked)
+- Send a trade request to any player (no distance limit by default, cross-world allowed); they can accept or deny
+- **The target replies by clicking [Accept] / [Deny] right in chat**, same as EasyTP's TPA — no command, no pop-up screen
+- Request timeout (60s default; both sides are told when it expires)
 - Supports **currency trades** and **barter**, and a mix of both (e.g. A pays 500 coins for B's 3 stacks of diamonds)
 - **Money comes in three steps, each shown with a different material** (the display name **never uses the item's own name**, so it can't be mistaken for a real gold ingot):
 
   | Material | Display name | Per step | Notes |
   |------|--------------|----------|-------|
-  | Nugget | `Nugget · 1` | 1 | small amounts |
-  | Ingot | `Ingot · 1000` | 1000 | medium amounts |
-  | Block | `Block · 100000` | 100000 | large amounts |
+  | Nugget | `Nugget · 1 coins` | 1 | small amounts |
+  | Ingot | `Ingot · 1000 coins` | 1000 | medium amounts |
+  | Block | `Block · 100000 coins` | 100000 | large amounts |
 
   Left click adds one step, right click removes one, **Shift click uses 10x**; **you can never offer more than your balance** — the amount is capped and you get a hint
-- **Hover info**:
-  - Hovering any step on your own side shows your **current balance**, the **amount you put in** and the **balance after the trade** (only the money you pay out)
+- **Hover info**: each step icon keeps three short lines — **offered**, **balance → after paying**, and **how this slot is clicked** (left +1 / right -1 / Shift ×10). The longer rules (the offer cap) live on the **Ready** button instead of being repeated in every slot
+  - The **your offer** emerald is the full summary: current balance, amount put in, and the balance after the trade (only the money you pay out)
   - The partner's offer slot is an **emerald**; hovering it reveals their **balance** and their **offer**. If they put in no money it reads "No offer yet"
 - **Layout** (a 6×9 grid, mirrored left/right, split down the middle by a vertical countdown column):
 
@@ -94,12 +95,13 @@ One JAR across all versions, optional Vault economy integration, independently s
   - **Emerald = offer**: hovering shows the balance, the amount placed and the balance after the trade
   - **The ready pane is the switch**: red when not ready, green when ready, click to toggle — it sits right under your own head
   - **Barrier in the bottom right = cancel the trade**, equivalent to closing the GUI: items are returned intact
-- **Countdown sound**: once both sides are ready, a "ding" plays every second (`trade.player-trade.countdown-sound`, note block pling at pitch 1.2 by default), so you can follow the countdown without staring at the window
+- **Countdown sound**: once both sides are ready, a "ding" plays every second (`trade.player-trade.countdown-sound`, note block pling at pitch 1.2 by default). **The last second uses a higher pitch** (`final-pitch`, 1.8 by default), so you hear the settlement coming
 - **Player-to-player trades are not taxed by default** (`trade.player-trade.tax-percent` defaults to `0.00`); set it above 0 if you want to charge a fee
 - **Ready → countdown → automatic settlement**:
   1. Both sides place their money and/or items, then click the pane **right under their own head** (red → green)
   2. Once both sides are ready, a **5 second countdown** starts: the middle column turns **from pink to green top to bottom** with a "ding" every second
   3. The trade completes automatically when the countdown reaches zero
+- **Empty trades are allowed**: both sides can ready up with nothing placed. Nothing is moved, no tax is charged, and no history record is written (handy as a "handshake")
 - **Either side can abort during the countdown**: click **Cancel the trade** in the bottom right, or just close the GUI
 - Changing any item or coin resets both ready flags, so both sides have to get ready again
 - Items are returned intact on cancel or unexpected close
@@ -138,6 +140,12 @@ The GUI behaves like a normal trade, except both sides are operated by you:
 - Item return for cancelled or expired listings
 - Items that do not fit the buyer's inventory are delivered to the mailbox instead of dropping on the ground
 - Configurable maximum entries per player
+
+### Death Penalty
+- Random money deduction when a player dies, default **300-500** per death, configurable in `death-penalty`
+- If the balance is lower than the roll, it is **deducted down to 0** and never goes negative
+- Creative / spectator deaths are ignored by default; an optional permission can exempt specific players
+- Uses the active economy provider (internal or Vault) and notifies the player of the amount and remaining balance
 
 ### Balance Leaderboard
 - `/balancetop` shows the richest players with a configurable display count
@@ -273,7 +281,7 @@ EasyEconomy/
 │       │   │   ├── GuiHandler.java            # Unified GUI interaction interface
 │       │   │   ├── AbstractGUI.java
 │       │   │   ├── ConfigurableGUI.java       # Layout-driven GUI base class
-│       │   │   ├── GuiLayoutManager.java
+│       │   │   ├── TradeRequestGUI.java       # Trade request screen (accept / deny)
 │       │   │   ├── GUIManager.java            # Open-GUI state tracking
 │       │   │   ├── ShopMainGUI.java           # Main menu
 │       │   │   ├── ShopBuyGUI.java            # System buy
@@ -287,6 +295,7 @@ EasyEconomy/
 │       │   │   ├── InventoryClickListener.java    # GUI click dispatch
 │       │   │   ├── InventoryCloseListener.java    # GUI close dispatch
 │       │   │   ├── InventoryDragListener.java     # GUI drag blocking
+│       │   │   ├── PlayerDeathListener.java       # Death penalty
 │       │   │   └── PlayerJoinListener.java        # Join/quit handling
 │       │   ├── model/                         # Data models
 │       │   │   ├── ListingStatus.java
@@ -551,7 +560,7 @@ currency:
 trade:
   player-trade:
     request-timeout-seconds: 60   # Request timeout
-    max-distance: 10.0            # Max distance between traders (blocks)
+    max-distance: 0               # Max distance between traders in blocks; 0 = unlimited (default)
     tax-percent: 0.00             # Player trade tax (no tax by default)
     # The three money steps are fixed (small 1 / medium 1000 / large 100000, Shift = 10x), nothing to configure
     allow-self-trade: true        # Allow self-trading (testing only; also needs easyeconomy.trade.self)
@@ -569,6 +578,14 @@ trade:
 
   history:
     max-records: 20               # Records shown by /shop history
+
+# ===== Death Penalty =====
+death-penalty:
+  enabled: true
+  min: 300                      # Minimum random deduction
+  max: 500                      # Maximum random deduction
+  ignore-creative: true         # Skip creative / spectator deaths
+  exempt-permission: ""         # Permission to exempt players; empty disables it
 
 # ===== Mailbox =====
 mailbox:

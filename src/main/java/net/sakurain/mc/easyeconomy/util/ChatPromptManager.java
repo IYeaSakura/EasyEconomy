@@ -19,18 +19,35 @@ import java.util.function.Consumer;
  */
 public class ChatPromptManager {
 
+    /** 聊天输入请求超过该时间未输入即作废，避免离开界面后吞掉下一条公屏聊天 */
+    private static final long PROMPT_TTL_MS = 60_000L;
+
+    private record PendingPrompt(Consumer<String> handler, long expiresAt) {
+        boolean isExpired() {
+            return System.currentTimeMillis() > expiresAt;
+        }
+    }
+
     private final EasyEconomy plugin;
-    private final Map<UUID, Consumer<String>> pending = new ConcurrentHashMap<>();
+    private final Map<UUID, PendingPrompt> pending = new ConcurrentHashMap<>();
 
     public ChatPromptManager(EasyEconomy plugin) {
         this.plugin = plugin;
     }
 
     /**
-     * 该玩家是否有待处理的聊天输入。
+     * 该玩家是否有待处理的聊天输入（已过期的请求会顺带清理）。
      */
     public boolean hasPending(Player player) {
-        return pending.containsKey(player.getUniqueId());
+        PendingPrompt prompt = pending.get(player.getUniqueId());
+        if (prompt == null) {
+            return false;
+        }
+        if (prompt.isExpired()) {
+            pending.remove(player.getUniqueId(), prompt);
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -39,7 +56,8 @@ public class ChatPromptManager {
      * @param handler 收到输入内容后的处理逻辑，会在主线程执行
      */
     public void prompt(Player player, Consumer<String> handler) {
-        pending.put(player.getUniqueId(), handler);
+        pending.put(player.getUniqueId(),
+                new PendingPrompt(handler, System.currentTimeMillis() + PROMPT_TTL_MS));
     }
 
     /**
@@ -50,12 +68,16 @@ public class ChatPromptManager {
     }
 
     /**
-     * 取出并移除待处理的输入请求。
+     * 取出并移除待处理的输入请求；过期请求视为不存在。
      *
      * @return 处理逻辑；没有待处理请求时返回 null
      */
     public Consumer<String> take(Player player) {
-        return pending.remove(player.getUniqueId());
+        PendingPrompt prompt = pending.remove(player.getUniqueId());
+        if (prompt == null || prompt.isExpired()) {
+            return null;
+        }
+        return prompt.handler();
     }
 
     /**

@@ -1,6 +1,7 @@
 package net.sakurain.mc.easyeconomy.gui;
 
 import net.kyori.adventure.text.Component;
+import net.sakurain.mc.easyeconomy.EasyEconomy;
 import net.sakurain.mc.easyeconomy.model.MailboxEntry;
 import net.sakurain.mc.easyeconomy.model.MailboxType;
 import net.sakurain.mc.easyeconomy.util.InventoryUtil;
@@ -17,6 +18,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 信箱界面：领取离线交易收益与被退回的物品。
@@ -24,26 +28,51 @@ import java.util.Map;
 public class ShopMailboxGUI extends AbstractGUI {
 
     private final int page;
-    private final Map<Integer, Integer> slotToEntryId = new HashMap<>();
+    private final List<MailboxEntry> entries;
+    private final Map<Integer, MailboxEntry> slotToEntry = new HashMap<>();
 
-    public ShopMailboxGUI(Player player, int page) {
+    /** 每个玩家最新一次异步打开请求的序号：晚到的旧查询结果直接丢弃，避免旧页覆盖新页 */
+    private static final Map<UUID, AtomicInteger> OPEN_GENERATION = new ConcurrentHashMap<>();
+
+    /**
+     * 异步加载信箱数据后在玩家所在线程打开界面。
+     */
+    public static void openAsync(Player player, int page) {
+        EasyEconomy plugin = EasyEconomy.getInstance();
+        UUID uuid = player.getUniqueId();
+        int generation = OPEN_GENERATION.computeIfAbsent(uuid, k -> new AtomicInteger())
+                .incrementAndGet();
+        plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
+            List<MailboxEntry> entries;
+            try {
+                entries = plugin.getDatabaseManager().getMailboxDAO()
+                        .findByPlayer(uuid);
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to load mailbox: " + e.getMessage());
+                return;
+            }
+            plugin.getServer().getGlobalRegionScheduler().run(plugin, t -> {
+                AtomicInteger latest = OPEN_GENERATION.get(uuid);
+                if (latest == null || latest.get() != generation) {
+                    return;
+                }
+                if (!player.isOnline()) return;
+                new ShopMailboxGUI(player, page, entries).open();
+            });
+        });
+    }
+
+    private ShopMailboxGUI(Player player, int page, List<MailboxEntry> entries) {
         super(player, "mailbox-menu", 6);
         this.page = Math.max(0, page);
+        this.entries = entries;
         initialize();
     }
 
     @Override
     public void initialize() {
-        slotToEntryId.clear();
+        slotToEntry.clear();
         fillBorder(plugin.getGuiManager().getBorderMaterial());
-
-        List<MailboxEntry> entries;
-        try {
-            entries = plugin.getDatabaseManager().getMailboxDAO().findByPlayer(player.getUniqueId());
-        } catch (SQLException e) {
-            plugin.getLogger().severe("Failed to load mailbox: " + e.getMessage());
-            return;
-        }
 
         if (entries.isEmpty()) {
             setItem(22, createGuiItem(Material.PAPER, text("gui.mailbox-menu.empty", "<gray>信箱为空")));
@@ -62,7 +91,7 @@ public class ShopMailboxGUI extends AbstractGUI {
 
             MailboxEntry entry = entries.get(i);
             setItem(slot, buildEntryItem(entry));
-            slotToEntryId.put(slot, entry.getId());
+            slotToEntry.put(slot, entry);
             slot++;
         }
 
@@ -126,70 +155,140 @@ public class ShopMailboxGUI extends AbstractGUI {
             return;
         }
         if (slot == 45 && page > 0) {
-            new ShopMailboxGUI(player, page - 1).open();
+            openAsync(player, page - 1);
             return;
         }
         if (slot == 53) {
-            new ShopMailboxGUI(player, page + 1).open();
+            openAsync(player, page + 1);
             return;
         }
         if (slot > 44) return;
 
-        Integer entryId = slotToEntryId.get(slot);
-        if (entryId == null) return;
-
-        MailboxEntry entry;
-        try {
-            List<MailboxEntry> entries = plugin.getDatabaseManager().getMailboxDAO()
-                    .findByPlayer(player.getUniqueId());
-            entry = entries.stream().filter(e -> e.getId() == entryId).findFirst().orElse(null);
-        } catch (SQLException e) {
-            plugin.getLogger().severe("Failed to load mailbox entry: " + e.getMessage());
-            return;
-        }
-
+        MailboxEntry entry = slotToEntry.get(slot);
         if (entry == null) return;
+        int entryId = entry.getId();
 
+        // 领取的数据库操作用异步线程，发放（经济/物品）回到玩家所在线程执行。
+        // 先原子抢占条目，防止连点或旧界面重复领取。
+        plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
+            boolean claimed;
+            try {
+                claimed = plugin.getDatabaseManager().getMailboxDAO().claim(entryId);
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to claim mailbox entry: " + e.getMessage());
+                runOnPlayer(player, () -> plugin.getMessageManager().send(player, "mailbox-claim-failed"));
+                return;
+            }
+            if (!claimed) {
+                // 已被其他点击领取：刷新界面即可
+                runOnPlayer(player, () -> openAsync(player, page));
+                return;
+            }
+            plugin.getServer().getGlobalRegionScheduler().run(plugin, t -> {
+                if (!player.isOnline()) {
+                    releaseClaimAsync(null, entryId, null);
+                    return;
+                }
+                deliverClaimed(player, entry, entryId);
+            });
+        });
+    }
+
+    /**
+     * 回到玩家所在线程执行（玩家已离线时丢弃）。
+     */
+    private void runOnPlayer(Player player, Runnable action) {
+        plugin.getServer().getGlobalRegionScheduler().run(plugin, task -> {
+            if (player.isOnline()) {
+                action.run();
+            }
+        });
+    }
+
+    private void deliverClaimed(Player player, MailboxEntry entry, int entryId) {
         if (entry.getType() == MailboxType.CURRENCY) {
             double amount = entry.getCurrencyAmount();
             double deposited = plugin.getEconomy().deposit(player.getUniqueId(), amount, "Mailbox currency claim");
-            if (deposited < amount) {
-                // 余额上限导致部分未入账：把剩余金额留在信箱
-                try {
-                    plugin.getDatabaseManager().getMailboxDAO()
-                            .updateCurrencyAmount(entryId, amount - deposited);
-                } catch (SQLException ex) {
-                    plugin.getLogger().severe("Failed to update mailbox currency: " + ex.getMessage());
-                }
-                if (deposited <= 0) {
-                    plugin.getMessageManager().send(player, "mailbox-claim-failed");
-                    return;
-                }
-                plugin.getMessageManager().send(player, "mailbox-partial");
-                new ShopMailboxGUI(player, page).open();
+            if (deposited < amount - 1.0E-9) {
+                // 余额上限导致部分未入账：把剩余金额留在信箱并恢复为可领取
+                double remaining = Math.max(0.0, amount - deposited);
+                restoreCurrencyAsync(player, entryId, remaining, () -> {
+                    if (deposited <= 0) {
+                        plugin.getMessageManager().send(player, "mailbox-claim-failed");
+                        return;
+                    }
+                    plugin.getMessageManager().send(player, "mailbox-partial");
+                    openAsync(player, page);
+                });
                 return;
             }
         } else {
             ItemStack item = ItemCodec.restore(entry.getItemData(), entry.getItemType(), entry.getItemAmount());
             if (item == null) {
-                plugin.getMessageManager().send(player, "mailbox-item-broken");
+                releaseClaimAsync(player, entryId, () -> plugin.getMessageManager().send(player, "mailbox-item-broken"));
                 return;
             }
             if (InventoryUtil.getFreeSpace(player, item.getType()) < item.getAmount()) {
-                plugin.getMessageManager().send(player, "inventory-full");
+                releaseClaimAsync(player, entryId, () -> plugin.getMessageManager().send(player, "inventory-full"));
                 return;
             }
             InventoryUtil.giveItems(player, item);
         }
 
-        try {
-            plugin.getDatabaseManager().getMailboxDAO().markReceived(entryId);
-            plugin.getMessageManager().send(player, "mailbox-receive");
-        } catch (SQLException e) {
-            plugin.getLogger().severe("Failed to mark mailbox received: " + e.getMessage());
-        }
+        plugin.getMessageManager().send(player, "mailbox-receive");
+        openAsync(player, page);
+    }
 
-        new ShopMailboxGUI(player, page).open();
+    private void releaseClaimAsync(@org.jetbrains.annotations.Nullable Player player, int entryId,
+                                   @org.jetbrains.annotations.Nullable Runnable afterMain) {
+        EasyEconomy current = plugin;
+        plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
+            try {
+                current.getDatabaseManager().getMailboxDAO().releaseClaim(entryId);
+            } catch (SQLException e) {
+                current.getLogger().severe("Failed to release mailbox claim for entry " + entryId
+                        + ": " + e.getMessage());
+            }
+            if (afterMain != null && player != null) {
+                current.getServer().getGlobalRegionScheduler().run(current, t -> {
+                    if (player.isOnline()) {
+                        afterMain.run();
+                    }
+                });
+            }
+        });
+    }
+
+    private void restoreCurrencyAsync(@org.jetbrains.annotations.Nullable Player player, int entryId,
+                                      double remaining, @org.jetbrains.annotations.Nullable Runnable afterRestore) {
+        EasyEconomy current = plugin;
+        plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
+            boolean restored = false;
+            SQLException last = null;
+            for (int attempt = 0; attempt < 3 && !restored; attempt++) {
+                try {
+                    restored = current.getDatabaseManager().getMailboxDAO()
+                            .restoreClaimedCurrency(entryId, remaining);
+                    if (!restored) {
+                        break;
+                    }
+                } catch (SQLException e) {
+                    last = e;
+                }
+            }
+            if (!restored) {
+                current.getLogger().severe("Failed to restore mailbox currency entry " + entryId
+                        + " (remaining " + remaining + ")"
+                        + (last != null ? ": " + last.getMessage() : ""));
+            }
+            if (afterRestore != null && player != null) {
+                current.getServer().getGlobalRegionScheduler().run(current, t -> {
+                    if (player.isOnline()) {
+                        afterRestore.run();
+                    }
+                });
+            }
+        });
     }
 
     private String text(String path, String fallback, String... placeholders) {

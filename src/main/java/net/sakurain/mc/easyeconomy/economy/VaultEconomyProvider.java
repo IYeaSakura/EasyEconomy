@@ -46,6 +46,16 @@ public class VaultEconomyProvider implements EconomyProvider {
         return "VAULT:" + economy.getName();
     }
 
+    /** 底层 Vault Economy 服务实例（供 /easyeconomy info 展示详细信息）。 */
+    public Economy economy() {
+        return economy;
+    }
+
+    /** 底层经济实现的完整类名，例如 EssentialsX 的 Economy 实现类。 */
+    public String economyImplementationClass() {
+        return economy.getClass().getName();
+    }
+
     @Override
     public boolean isEnabled() {
         return economy.isEnabled();
@@ -58,11 +68,10 @@ public class VaultEconomyProvider implements EconomyProvider {
     @Override
     public double getBalance(UUID uuid) {
         try {
-            OfflinePlayer player = player(uuid);
-            if (!economy.hasAccount(player)) {
-                return 0.0;
-            }
-            return economy.getBalance(player);
+            // 直接查询而不先用 hasAccount 短路：部分 Vault 2.x 包装实现/离线玩家账户判定
+            // 会误报「没有账户」，从而把真实余额显示成 0。没有账户时 getBalance 本身返回 0 或抛异常。
+            double balance = economy.getBalance(player(uuid));
+            return Double.isFinite(balance) ? balance : 0.0;
         } catch (Exception e) {
             return 0.0;
         }
@@ -70,6 +79,8 @@ public class VaultEconomyProvider implements EconomyProvider {
 
     @Override
     public boolean has(UUID uuid, double amount) {
+        if (!Double.isFinite(amount)) return false;
+        if (amount <= 0) return true;
         try {
             return economy.has(player(uuid), amount);
         } catch (Exception e) {
@@ -79,6 +90,12 @@ public class VaultEconomyProvider implements EconomyProvider {
 
     @Override
     public boolean withdraw(UUID uuid, double amount, String reason) {
+        if (!Double.isFinite(amount) || amount < 0) {
+            return false;
+        }
+        if (amount == 0) {
+            return true;
+        }
         try {
             return economy.withdrawPlayer(player(uuid), amount).transactionSuccess();
         } catch (Exception e) {
@@ -88,7 +105,7 @@ public class VaultEconomyProvider implements EconomyProvider {
 
     @Override
     public double deposit(UUID uuid, double amount, String reason) {
-        if (amount <= 0) {
+        if (!Double.isFinite(amount) || amount <= 0) {
             return 0;
         }
         try {
@@ -97,7 +114,10 @@ public class VaultEconomyProvider implements EconomyProvider {
                 economy.createPlayerAccount(player);
             }
             EconomyResponse response = economy.depositPlayer(player, amount);
-            return response.transactionSuccess() ? response.amount : 0.0;
+            if (!response.transactionSuccess()) {
+                return 0.0;
+            }
+            return Double.isFinite(response.amount) ? response.amount : 0.0;
         } catch (Exception e) {
             return 0.0;
         }
@@ -105,7 +125,7 @@ public class VaultEconomyProvider implements EconomyProvider {
 
     @Override
     public boolean setBalance(UUID uuid, double amount, String reason) {
-        if (amount < 0) {
+        if (!Double.isFinite(amount) || amount < 0) {
             return false;
         }
         double current = getBalance(uuid);
@@ -120,7 +140,7 @@ public class VaultEconomyProvider implements EconomyProvider {
 
     @Override
     public boolean transfer(UUID from, UUID to, double amount, String reason) {
-        if (amount <= 0 || from.equals(to)) {
+        if (!Double.isFinite(amount) || amount <= 0 || from.equals(to)) {
             return false;
         }
         if (!withdraw(from, amount, reason)) {
@@ -145,14 +165,22 @@ public class VaultEconomyProvider implements EconomyProvider {
         return Double.MAX_VALUE;
     }
 
+    /** 匹配结果里已经带小数位（1~2 位，且后面不再跟数字）的情况，兼容 . 与 , 两种小数点。 */
+    private static final java.util.regex.Pattern DECIMAL_PART =
+            java.util.regex.Pattern.compile("[.,]\\d{1,2}(?!\\d)");
+
     @Override
     public String format(double amount) {
         try {
             String formatted = economy.format(amount);
-            // 部分经济插件的格式化会把小数直接抹成整数（0.1 → 0），
-            // 这里检测到小数丢失时补回来，保证价格显示准确
-            if (StringUtil.hasFraction(amount) && formatted != null && !formatted.contains(".")) {
-                return formatted + StringUtil.fractionPart(amount);
+            if (formatted == null || formatted.isEmpty()) {
+                return StringUtil.formatAmount(amount);
+            }
+            // 部分经济插件的格式化会把小数直接抹掉（0.02 → "0 金币"、1.5 → "2 金币"），
+            // 检测到小数丢失时把结果里的数字片段整体换成按实际金额格式化的数字，
+            // 保留外部插件的前后缀（货币名 / 符号），避免拼成 "0 金币.02" 这种错误位置。
+            if (StringUtil.hasFraction(amount) && !DECIMAL_PART.matcher(formatted).find()) {
+                return StringUtil.replaceNumberToken(formatted, StringUtil.formatAmount(amount));
             }
             return formatted;
         } catch (Exception e) {

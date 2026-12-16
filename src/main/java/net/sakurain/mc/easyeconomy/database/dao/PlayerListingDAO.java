@@ -64,6 +64,32 @@ public class PlayerListingDAO {
         }
     }
 
+    /**
+     * 仅当挂单当前状态为 ACTIVE 时更新状态。
+     *
+     * <p>条件更新在 SQL 层原子完成，用于购买、取消与过期之间的抢占：同一挂单只允许一个
+     * 操作成功拿到处理权，从而杜绝双成交、物品复制等资金漏洞。</p>
+     *
+     * @return {@code true} 表示本次更新命中了 ACTIVE 行
+     */
+    public boolean updateStatusIfActive(int id, ListingStatus status) throws SQLException {
+        return updateStatusIf(id, ListingStatus.ACTIVE, status);
+    }
+
+    /**
+     * 仅当挂单当前状态为 expected 时更新为 status（用于失败回滚）。
+     */
+    public boolean updateStatusIf(int id, ListingStatus expected, ListingStatus status) throws SQLException {
+        String sql = "UPDATE player_listings SET status = ? WHERE id = ? AND status = ?";
+        try (Connection conn = databaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, status.name());
+            ps.setInt(2, id);
+            ps.setString(3, expected.name());
+            return ps.executeUpdate() > 0;
+        }
+    }
+
     public List<PlayerListing> findAllActive() throws SQLException {
         List<PlayerListing> listings = new ArrayList<>();
         String sql = "SELECT * FROM player_listings WHERE status = 'ACTIVE' ORDER BY post_time DESC";

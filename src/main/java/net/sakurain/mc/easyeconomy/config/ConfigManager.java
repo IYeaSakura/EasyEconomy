@@ -8,8 +8,21 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Set;
 
 public class ConfigManager {
+
+    /**
+     * 必须与插件版本同步的文案键。
+     *
+     * <p>语言文件以磁盘内容优先，服主改过的文案不会被覆盖——这通常是对的。但带
+     * {@code <click:run_command>} 的提示属于交互本身：旧版本会教玩家去敲指令，
+     * 留在磁盘上等于这次改动永远到不了玩家眼前。这类键列在这里，加载时若与
+     * jar 内置版本不同，就用内置版本覆盖并写回磁盘。</p>
+     */
+    private static final Set<String> FORCED_KEYS = Set.of(
+            "messages.trade-request-received",
+            "messages.listing-created");
 
     private final EasyEconomy plugin;
 
@@ -118,10 +131,32 @@ public class ConfigManager {
         YamlConfiguration loaded = YamlConfiguration.loadConfiguration(file);
         InputStream defaults = plugin.getResource(resourcePath);
         if (defaults != null) {
-            loaded.setDefaults(YamlConfiguration.loadConfiguration(
-                    new InputStreamReader(defaults, StandardCharsets.UTF_8)));
+            YamlConfiguration bundled = YamlConfiguration.loadConfiguration(
+                    new InputStreamReader(defaults, StandardCharsets.UTF_8));
+            syncForcedKeys(loaded, bundled);
+            loaded.setDefaults(bundled);
         }
         return loaded;
+    }
+
+    /**
+     * 把 {@link #FORCED_KEYS} 里的文案替换成 jar 内置版本。
+     *
+     * <p>只改内存、不写回文件：Bukkit 保存 YAML 会丢掉注释，而语言文件里满是给服主看的说明，
+     * 为了几个按钮文案把它们冲掉不值得。代价是每次启动都覆盖一次，成本可以忽略。</p>
+     *
+     * <p>这里读到的 {@code loaded} 尚未挂默认值，所以 {@code get} 拿到的就是磁盘上的真实内容。</p>
+     */
+    private void syncForcedKeys(YamlConfiguration loaded, YamlConfiguration bundled) {
+        for (String key : FORCED_KEYS) {
+            Object bundledValue = bundled.get(key);
+            if (bundledValue == null) {
+                continue;
+            }
+            if (!bundledValue.equals(loaded.get(key))) {
+                loaded.set(key, bundledValue);
+            }
+        }
     }
 
     public int getInt(String path, int defaultValue) {
@@ -137,7 +172,9 @@ public class ConfigManager {
     }
 
     public double getDouble(String path, double defaultValue) {
-        return getConfig().getDouble(path, defaultValue);
+        double value = getConfig().getDouble(path, defaultValue);
+        // YAML 中的 NaN / Infinity 属于非法数值配置，不能让它们进入价格、税率或扣费计算
+        return Double.isFinite(value) ? value : defaultValue;
     }
 
     public java.util.List<String> getStringList(String path) {

@@ -23,6 +23,9 @@ messages:
     balance-top: "余额排行榜"
     pay: "转账"
 
+  # 死亡惩罚
+  death-penalty-deducted: "<red>你死亡了，被扣除 <yellow>%amount%<red>，当前余额 <yellow>%balance%"
+
   # 余额
   balance-self: "<green>你的余额: <yellow>%balance%"
   balance-other: "<green>%player% 的余额: <yellow>%balance%"
@@ -41,7 +44,7 @@ messages:
 
   # 玩家交易
   trade-request-sent: "<green>已向 <yellow>%player% <green>发送交易请求"
-  trade-request-received: "<yellow>%player% <green>想和你交易，输入 <yellow>/trade accept <green>接受或 <yellow>/trade deny <green>拒绝"
+  trade-request-received: "<yellow>%player% <green>想和你交易。<click:run_command:'/trade accept'><hover:show_text:'<green>点击接受这笔交易'><green><bold>[接受]</bold></green></hover></click>  <click:run_command:'/trade deny'><hover:show_text:'<red>点击拒绝这笔交易'><red><bold>[拒绝]</bold></red></hover></click>"
   trade-accepted: "<green>交易请求已接受，正在打开交易界面..."
   trade-denied: "<red>交易请求已被拒绝"
   trade-timeout: "<red>交易请求已超时"
@@ -57,13 +60,13 @@ messages:
   trade-self-success-free: "<green>自助交易完成！"
   trade-aborted: "<red>交易已中止！"
   trade-rejected: "<red>对方拒绝了交易，交易已取消！"
-  trade-empty: "<red>双方都没有放入物品或金币，交易无法进行！"
   trade-countdown-running: "<red>倒计时进行中，无法再次准备！"
   trade-balance-limit: "<red>报价不能超过你的余额（最多 <yellow>%amount%<red>）"
   trade-pending-outgoing: "<red>你已有待处理的交易请求！"
   trade-pending-target: "<red>对方已有待处理的交易请求！"
   trade-busy: "<red>你或对方正在交易中！"
   trade-too-far: "<red>距离太远，无法交易！"
+  trade-cross-world: "<red>不在同一个世界，无法交易！"
   trade-no-request: "<red>没有待处理的交易请求！"
   trade-no-session: "<red>没有进行中的交易！"
 
@@ -315,14 +318,12 @@ gui:
     card-balance: "<gray>余额: <white>%amount%"
     card-offer: "<gray>出价: <white>%amount%"
     card-status: "<gray>状态: <white>%status%"
-    coin-nugget: "<yellow>金粒 <gray>· <white>%value%"
-    coin-ingot: "<yellow>金锭 <gray>· <white>%value%"
-    coin-block: "<yellow>金块 <gray>· <white>%value%"
-    coin-unit: "<gray>每档金额: <white>%value% <gray>%currency%"
-    coin-hint:
-      - "<gray>左键 <white>+1 <gray>档，右键 <white>-1 <gray>档"
-      - "<gray>Shift 点击为 <white>10 <gray>倍"
-      - "<gray>报价不能超过自己的余额"
+    coin-nugget: "<yellow>金粒 <gray>· <white>%value% <gray>%currency%"
+    coin-ingot: "<yellow>金锭 <gray>· <white>%value% <gray>%currency%"
+    coin-block: "<yellow>金块 <gray>· <white>%value% <gray>%currency%"
+    coin-offer: "<gray>已放入 <white>%amount%"
+    coin-balance: "<gray>余额 <white>%balance% <dark_gray>→ <white>%after%"
+    coin-click: "<gray>左键 <white>+1<gray> · 右键 <white>-1<gray> · Shift <white>×10"
     offer-own: "<green>你的报价 <gray>· <white>%amount%"
     offer-own-empty: "<gray>你还没有出价"
     offer-their: "<green>对方报价 <gray>· <white>%amount%"

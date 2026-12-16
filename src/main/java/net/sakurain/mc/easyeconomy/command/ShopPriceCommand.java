@@ -111,7 +111,7 @@ public class ShopPriceCommand {
             plugin.getMessageManager().send(sender, "invalid-price");
             return;
         }
-        if (price < MIN_PRICE) {
+        if (!Double.isFinite(price) || price < MIN_PRICE) {
             plugin.getMessageManager().send(sender, "price-below-minimum",
                     "min", StringUtil.formatAmount(MIN_PRICE));
             return;
@@ -200,7 +200,7 @@ public class ShopPriceCommand {
         String itemType = material.getKey().getKey();
         ShopPrice saved = plugin.getPriceManager().saveLimit(type, itemType, limitAmount, periodSeconds);
         if (saved == null) {
-            plugin.getMessageManager().send(sender, "price-not-found", "item", itemType);
+            plugin.getMessageManager().send(sender, "price-not-found", "item", itemType, "type", shopTypeName(type));
             return;
         }
 
@@ -237,7 +237,7 @@ public class ShopPriceCommand {
 
         String itemType = material.getKey().getKey();
         if (!plugin.getPriceManager().removePrice(type, itemType)) {
-            plugin.getMessageManager().send(sender, "price-not-found", "item", itemType);
+            plugin.getMessageManager().send(sender, "price-not-found", "item", itemType, "type", shopTypeName(type));
             return;
         }
 
@@ -279,7 +279,7 @@ public class ShopPriceCommand {
 
         ShopPrice saved = plugin.getPriceManager().savePermission(type, itemType, permission);
         if (saved == null) {
-            plugin.getMessageManager().send(sender, "price-not-found", "item", itemType);
+            plugin.getMessageManager().send(sender, "price-not-found", "item", itemType, "type", shopTypeName(type));
             return;
         }
 

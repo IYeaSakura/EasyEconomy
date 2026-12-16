@@ -35,10 +35,18 @@ public final class Currency {
         String displayName = config.getString("currency.display-name", "金币");
         String symbol = config.getString("currency.symbol", "<gold>⛁");
         String format = config.getString("currency.format", "%symbol%%amount%");
-        int decimalPlaces = config.getInt("currency.decimal-places", 0);
-        double startingBalance = config.getDouble("currency.starting-balance", 100.0);
-        double maxBalance = config.getDouble("currency.max-balance", 999999999.0);
+        int decimalPlaces = Math.max(0, config.getInt("currency.decimal-places", 0));
+        double startingBalance = sanitizeStartingBalance(config.getDouble("currency.starting-balance", 100.0));
+        double maxBalance = sanitizeMaxBalance(config.getDouble("currency.max-balance", 999999999.0));
         return new Currency(id, displayName, symbol, format, decimalPlaces, startingBalance, maxBalance);
+    }
+
+    private static double sanitizeStartingBalance(double value) {
+        return Double.isFinite(value) ? Math.max(0.0, value) : 100.0;
+    }
+
+    private static double sanitizeMaxBalance(double value) {
+        return Double.isFinite(value) && value > 0 ? value : 999999999.0;
     }
 
     public String getId() {

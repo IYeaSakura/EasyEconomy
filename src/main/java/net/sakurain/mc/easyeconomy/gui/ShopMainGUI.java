@@ -48,10 +48,10 @@ public class ShopMainGUI extends ConfigurableGUI {
         switch (action) {
             case "open:buy" -> new ShopBuyGUI(player).open();
             case "open:sell" -> new ShopSellGUI(player).open();
-            case "open:market" -> new ShopPlayerGUI(player, 0).open();
-            case "open:mailbox" -> new ShopMailboxGUI(player, 0).open();
-            case "open:my-listings" -> new ShopMyListingsGUI(player).open();
-            case "open:history" -> new ShopHistoryGUI(player).open();
+            case "open:market" -> ShopPlayerGUI.openAsync(player, 0);
+            case "open:mailbox" -> ShopMailboxGUI.openAsync(player, 0);
+            case "open:my-listings" -> ShopMyListingsGUI.openAsync(player);
+            case "open:history" -> ShopHistoryGUI.openAsync(player);
             case "close" -> player.closeInventory();
             default -> {
                 // 装饰槽位

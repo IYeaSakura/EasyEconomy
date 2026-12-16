@@ -19,6 +19,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 玩家市场 GUI：浏览、搜索、排序、分页购买其他玩家的挂单。
@@ -49,28 +53,51 @@ public class ShopPlayerGUI extends ConfigurableGUI {
     private SortType sortType = SortType.TIME_NEWEST;
     private String searchQuery = null;
 
-    public ShopPlayerGUI(Player player, int page) {
-        this(player, page, SortType.TIME_NEWEST, null);
+    /** 每个玩家最新一次异步打开请求的序号：晚到的旧查询结果直接丢弃，避免旧页覆盖新页 */
+    private static final Map<UUID, AtomicInteger> OPEN_GENERATION = new ConcurrentHashMap<>();
+
+    /**
+     * 异步加载挂单数据后在玩家所在线程打开界面，避免主线程同步查库。
+     */
+    public static void openAsync(Player player, int page, SortType sortType, String searchQuery) {
+        EasyEconomy plugin = EasyEconomy.getInstance();
+        UUID uuid = player.getUniqueId();
+        int generation = OPEN_GENERATION.computeIfAbsent(uuid, k -> new AtomicInteger())
+                .incrementAndGet();
+        plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
+            List<PlayerListing> listings;
+            try {
+                listings = plugin.getDatabaseManager().getPlayerListingDAO().findAllActive();
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to load player listings: " + e.getMessage());
+                return;
+            }
+            plugin.getServer().getGlobalRegionScheduler().run(plugin, t -> {
+                AtomicInteger latest = OPEN_GENERATION.get(uuid);
+                if (latest == null || latest.get() != generation) {
+                    return;
+                }
+                if (!player.isOnline()) return;
+                new ShopPlayerGUI(player, page, sortType, searchQuery, listings).open();
+            });
+        });
     }
 
-    public ShopPlayerGUI(Player player, int page, SortType sortType, String searchQuery) {
+    public static void openAsync(Player player, int page) {
+        openAsync(player, page, SortType.TIME_NEWEST, null);
+    }
+
+    private ShopPlayerGUI(Player player, int page, SortType sortType, String searchQuery,
+                          List<PlayerListing> listings) {
         super(player, "market-menu");
         this.page = Math.max(0, page);
         this.sortType = sortType == null ? SortType.TIME_NEWEST : sortType;
         this.searchQuery = searchQuery;
         loadLayout();
-        showListings();
+        showListings(listings);
     }
 
-    private void showListings() {
-        List<PlayerListing> listings;
-        try {
-            listings = plugin.getDatabaseManager().getPlayerListingDAO().findAllActive();
-        } catch (SQLException e) {
-            plugin.getLogger().severe("Failed to load player listings: " + e.getMessage());
-            return;
-        }
-
+    private void showListings(List<PlayerListing> listings) {
         if (searchQuery != null && !searchQuery.isEmpty()) {
             String query = searchQuery.toLowerCase(Locale.ROOT);
             listings = listings.stream()
@@ -215,14 +242,14 @@ public class ShopPlayerGUI extends ConfigurableGUI {
             case "open:main" -> new ShopMainGUI(player).open();
             case "prev-page" -> {
                 if (page > 0) {
-                    new ShopPlayerGUI(player, page - 1, sortType, searchQuery).open();
+                    openAsync(player, page - 1, sortType, searchQuery);
                 }
             }
-            case "next-page" -> new ShopPlayerGUI(player, page + 1, sortType, searchQuery).open();
+            case "next-page" -> openAsync(player, page + 1, sortType, searchQuery);
             case "sort" -> {
                 SortType[] types = SortType.values();
                 SortType next = types[(sortType.ordinal() + 1) % types.length];
-                new ShopPlayerGUI(player, page, next, searchQuery).open();
+                openAsync(player, page, next, searchQuery);
             }
             case "search" -> {
                 plugin.getMessageManager().send(player, "market-search-usage");
@@ -241,9 +268,9 @@ public class ShopPlayerGUI extends ConfigurableGUI {
                 if (listing.getSeller().equals(player.getUniqueId())) {
                     var result = plugin.getTransactionManager().cancelListing(player, listing.getId());
                     plugin.getMessageManager().send(player, result.getMessageKey(), result.getPlaceholders());
-                    new ShopPlayerGUI(player, page, sortType, searchQuery).open();
+                    openAsync(player, page, sortType, searchQuery);
                 } else {
-                    new ShopConfirmGUI(player, listing.getId(), page).open();
+                    ShopConfirmGUI.openAsync(player, listing.getId(), page);
                 }
             }
             default -> {

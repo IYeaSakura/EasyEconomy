@@ -62,13 +62,13 @@ public class ShopCommand implements CommandExecutor {
                 String keyword = args.length > 1
                         ? String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length))
                         : null;
-                new ShopPlayerGUI(player, 0, ShopPlayerGUI.SortType.TIME_NEWEST, keyword).open();
+                ShopPlayerGUI.openAsync(player, 0, ShopPlayerGUI.SortType.TIME_NEWEST, keyword);
             }
             case "history" -> {
                 if (!require(player, "easyeconomy.command.history") || !requireFeature(player, Feature.TRADE_HISTORY)) {
                     return true;
                 }
-                new ShopHistoryGUI(player).open();
+                ShopHistoryGUI.openAsync(player);
             }
             case "reload" -> {
                 if (!require(player, "easyeconomy.command.reload")) {
@@ -81,7 +81,7 @@ public class ShopCommand implements CommandExecutor {
                 if (!require(player, "easyeconomy.command.mailbox") || !requireFeature(player, Feature.MAILBOX)) {
                     return true;
                 }
-                new ShopMailboxGUI(player, 0).open();
+                ShopMailboxGUI.openAsync(player, 0);
             }
             case "add" -> handleAdd(player, args);
             case "show" -> handleShow(player);
@@ -125,7 +125,7 @@ public class ShopCommand implements CommandExecutor {
             return;
         }
 
-        if (price <= 0) {
+        if (!Double.isFinite(price) || price <= 0) {
             plugin.getMessageManager().send(player, "invalid-price");
             return;
         }

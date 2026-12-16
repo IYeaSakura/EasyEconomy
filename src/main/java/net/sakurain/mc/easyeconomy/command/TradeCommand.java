@@ -54,7 +54,7 @@ public class TradeCommand implements CommandExecutor {
         var result = plugin.getTradeManager().startSelfTrade(player);
         if (!result.success) {
             if (result.messageKey != null) {
-                plugin.getMessageManager().send(player, result.messageKey);
+                plugin.getMessageManager().send(player, result.messageKey, result.placeholders);
             }
             return;
         }
@@ -70,7 +70,7 @@ public class TradeCommand implements CommandExecutor {
 
         var result = plugin.getTradeManager().sendRequest(requester, target);
         if (!result.success && result.messageKey != null) {
-            plugin.getMessageManager().send(requester, result.messageKey);
+            plugin.getMessageManager().send(requester, result.messageKey, result.placeholders);
             return;
         }
 
@@ -84,7 +84,7 @@ public class TradeCommand implements CommandExecutor {
         var result = plugin.getTradeManager().acceptRequest(accepter);
         if (!result.success) {
             if (result.messageKey != null) {
-                plugin.getMessageManager().send(accepter, result.messageKey);
+                plugin.getMessageManager().send(accepter, result.messageKey, result.placeholders);
             }
             return;
         }
@@ -95,29 +95,11 @@ public class TradeCommand implements CommandExecutor {
     private void handleDeny(Player denier) {
         var result = plugin.getTradeManager().denyRequest(denier);
         if (!result.success && result.messageKey != null) {
-            plugin.getMessageManager().send(denier, result.messageKey);
+            plugin.getMessageManager().send(denier, result.messageKey, result.placeholders);
         }
     }
 
     private void openTradeGUI(Player player) {
-        var session = plugin.getTradeManager().getSession(player.getUniqueId());
-        if (session == null) {
-            return;
-        }
-
-        if (session.isSelfTrade()) {
-            // 自助交易只有一个人，只开一个界面，左右两侧都由本人操作
-            new net.sakurain.mc.easyeconomy.trade.TradeGUI(player, session).open();
-            return;
-        }
-
-        Player other = Bukkit.getPlayer(session.getOtherPlayer(player.getUniqueId()));
-        if (other == null) {
-            plugin.getTradeManager().cancelTrade(player);
-            return;
-        }
-
-        new net.sakurain.mc.easyeconomy.trade.TradeGUI(player, session).open();
-        new net.sakurain.mc.easyeconomy.trade.TradeGUI(other, session).open();
+        plugin.getTradeManager().openTradeViews(player);
     }
 }

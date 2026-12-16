@@ -2,6 +2,7 @@ package net.sakurain.mc.easyeconomy.gui;
 
 import net.sakurain.mc.easyeconomy.util.ItemUtil;
 import net.kyori.adventure.text.Component;
+import net.sakurain.mc.easyeconomy.EasyEconomy;
 import net.sakurain.mc.easyeconomy.model.TradeRecord;
 import net.sakurain.mc.easyeconomy.util.StringUtil;
 import net.sakurain.mc.easyeconomy.util.TimeUtil;
@@ -19,23 +20,39 @@ import java.util.List;
  */
 public class ShopHistoryGUI extends AbstractGUI {
 
-    public ShopHistoryGUI(Player player) {
+    private final List<TradeRecord> records;
+
+    /**
+     * 异步加载交易记录后在玩家所在线程打开界面。
+     */
+    public static void openAsync(Player player) {
+        EasyEconomy plugin = EasyEconomy.getInstance();
+        int limit = plugin.getConfigManager().getInt("trade.history.max-records", 20);
+        plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
+            List<TradeRecord> records;
+            try {
+                records = plugin.getDatabaseManager().getTradeRecordDAO()
+                        .findRecentByPlayer(player.getUniqueId(), limit);
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to load trade history: " + e.getMessage());
+                return;
+            }
+            plugin.getServer().getGlobalRegionScheduler().run(plugin, t -> {
+                if (!player.isOnline()) return;
+                new ShopHistoryGUI(player, records).open();
+            });
+        });
+    }
+
+    private ShopHistoryGUI(Player player, List<TradeRecord> records) {
         super(player, "history-menu", 6);
+        this.records = records;
         initialize();
     }
 
     @Override
     public void initialize() {
         fillBorder(plugin.getGuiManager().getBorderMaterial());
-
-        int limit = plugin.getConfigManager().getInt("trade.history.max-records", 20);
-        List<TradeRecord> records;
-        try {
-            records = plugin.getDatabaseManager().getTradeRecordDAO().findRecentByPlayer(player.getUniqueId(), limit);
-        } catch (SQLException e) {
-            plugin.getLogger().severe("Failed to load trade history: " + e.getMessage());
-            return;
-        }
 
         if (records.isEmpty()) {
             setItem(22, createGuiItem(Material.PAPER,

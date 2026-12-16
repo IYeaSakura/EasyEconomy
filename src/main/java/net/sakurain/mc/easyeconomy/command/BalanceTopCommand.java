@@ -12,6 +12,7 @@ import org.bukkit.entity.Player;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -60,10 +61,19 @@ public class BalanceTopCommand implements CommandExecutor {
      * 内置货币：直接查余额表。
      */
     private void loadInternalTop(CommandSender sender, int limit) {
+        // 在主线程先取一份在线玩家内存缓存快照（ConcurrentHashMap，只读）
+        Map<UUID, Double> onlineBalances = new LinkedHashMap<>();
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            Double balance = plugin.getBalanceManager().getCachedBalance(online.getUniqueId());
+            if (balance != null && Double.isFinite(balance)) {
+                onlineBalances.put(online.getUniqueId(), balance);
+            }
+        }
+
         plugin.getServer().getAsyncScheduler().runNow(plugin, t -> {
-            List<Map.Entry<UUID, Double>> topBalances;
+            List<Map.Entry<UUID, Double>> dbTop;
             try {
-                topBalances = plugin.getDatabaseManager().getBalanceDAO().findTopBalances(limit);
+                dbTop = plugin.getDatabaseManager().getBalanceDAO().findTopBalances(limit);
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to load balance top: " + e.getMessage());
                 plugin.getServer().getGlobalRegionScheduler().run(plugin,
@@ -71,8 +81,25 @@ public class BalanceTopCommand implements CommandExecutor {
                 return;
             }
 
+            // 内置模式下余额先写内存缓存、每 5 分钟才批量落库，只查数据库会滞后。
+            // 合并在线玩家的缓存余额（覆盖同名数据库记录，并补上尚未落库的新玩家）。
+            Map<UUID, Double> merged = new LinkedHashMap<>();
+            for (Map.Entry<UUID, Double> entry : dbTop) {
+                if (entry.getValue() != null && Double.isFinite(entry.getValue())) {
+                    merged.put(entry.getKey(), entry.getValue());
+                }
+            }
+            merged.putAll(onlineBalances);
+
+            List<Map.Entry<UUID, Double>> topBalances = new ArrayList<>(merged.entrySet());
+            topBalances.sort((a, b) -> Double.compare(b.getValue(), a.getValue()));
+            if (topBalances.size() > limit) {
+                topBalances = new ArrayList<>(topBalances.subList(0, limit));
+            }
+            List<Map.Entry<UUID, Double>> finalTop = topBalances;
+
             plugin.getServer().getGlobalRegionScheduler().run(plugin, gt -> {
-                if (topBalances.isEmpty()) {
+                if (finalTop.isEmpty()) {
                     plugin.getMessageManager().send(sender, "balance-top-empty");
                     return;
                 }
@@ -80,7 +107,7 @@ public class BalanceTopCommand implements CommandExecutor {
                 plugin.getMessageManager().send(sender, "balance-top-header");
 
                 int rank = 1;
-                for (Map.Entry<UUID, Double> entry : topBalances) {
+                for (Map.Entry<UUID, Double> entry : finalTop) {
                     plugin.getMessageManager().send(sender, "balance-top-entry",
                             "rank", String.valueOf(rank),
                             "player", plugin.getEconomy().playerName(entry.getKey()),
@@ -111,31 +138,52 @@ public class BalanceTopCommand implements CommandExecutor {
     }
 
     private void renderVaultTop(CommandSender sender, List<BalanceDAO.BalanceEntry> snapshots, int limit) {
-        if (snapshots.isEmpty()) {
+        // 快照表与内置货币余额共用同一张 player_balances：从内置货币切到 Vault 后，
+        // 旧记录可能仍是 0 或旧余额，从未在 Vault 模式进过服的玩家则根本没有记录。
+        // 这里把在线玩家合并进来，并在允许时用外部插件的实时余额刷新每一条结果。
+        Map<UUID, SnapshotRow> merged = new LinkedHashMap<>();
+        for (BalanceDAO.BalanceEntry snapshot : snapshots) {
+            String name = snapshot.name() != null ? snapshot.name()
+                    : plugin.getEconomy().playerName(snapshot.uuid());
+            merged.put(snapshot.uuid(), new SnapshotRow(snapshot.uuid(), name, snapshot.balance(), true));
+        }
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            merged.computeIfAbsent(online.getUniqueId(),
+                    uuid -> new SnapshotRow(uuid, online.getName(), 0.0, false));
+        }
+
+        if (merged.isEmpty()) {
             plugin.getMessageManager().send(sender, "balance-top-empty");
             plugin.getMessageManager().send(sender, "balance-top-vault-note",
                     "provider", plugin.getEconomy().provider().name());
             return;
         }
 
-        // 在线玩家实时向外部经济插件查询；离线玩家使用快照，避免大量离线查询拖慢服务器
+        // 在线玩家实时向外部经济插件查询；离线玩家在允许范围内也实时查询，其余使用快照
         boolean refreshAll = plugin.getConfigManager().getBoolean("balance-top.vault-refresh-all", false);
         int maxRefresh = plugin.getConfigManager().getInt("balance-top.vault-max-refresh", 500);
 
-        List<RankEntry> entries = new ArrayList<>(snapshots.size());
-        for (BalanceDAO.BalanceEntry snapshot : snapshots) {
-            double balance = snapshot.balance();
-            Player online = Bukkit.getPlayer(snapshot.uuid());
-            if (online != null || refreshAll || snapshots.size() <= maxRefresh) {
+        List<RankEntry> entries = new ArrayList<>(merged.size());
+        for (SnapshotRow row : merged.values()) {
+            double balance = row.balance();
+            boolean refreshed = false;
+            Player online = Bukkit.getPlayer(row.uuid());
+            if (online != null || refreshAll || merged.size() <= maxRefresh) {
                 try {
-                    balance = plugin.getEconomy().getBalance(snapshot.uuid());
+                    balance = plugin.getEconomy().getBalance(row.uuid());
+                    refreshed = true;
                 } catch (Exception ignored) {
                     // 查询失败时退回快照值
                 }
             }
-            entries.add(new RankEntry(snapshot.uuid(),
-                    snapshot.name() != null ? snapshot.name() : plugin.getEconomy().playerName(snapshot.uuid()),
-                    balance));
+            String name = online != null ? online.getName() : row.name();
+            entries.add(new RankEntry(row.uuid(), name, balance));
+            // 刷新后的余额写回快照：离线玩家与下次查询才能看到较新的数值
+            if (refreshed && (!row.persisted()
+                    || Math.abs(balance - row.balance()) > 0.0001
+                    || !name.equals(row.name()))) {
+                plugin.getBalanceManager().recordSnapshot(row.uuid(), name, balance);
+            }
         }
 
         entries.sort(Comparator.comparingDouble(RankEntry::balance).reversed());
@@ -161,5 +209,11 @@ public class BalanceTopCommand implements CommandExecutor {
      * 排行榜条目。
      */
     private record RankEntry(UUID uuid, String name, double balance) {
+    }
+
+    /**
+     * 合并阶段的快照行；{@code persisted} 表示数据库中已有该玩家的记录。
+     */
+    private record SnapshotRow(UUID uuid, String name, double balance, boolean persisted) {
     }
 }

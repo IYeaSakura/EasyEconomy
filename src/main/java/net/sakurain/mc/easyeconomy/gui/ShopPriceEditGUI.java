@@ -125,7 +125,7 @@ public class ShopPriceEditGUI extends ShopPriceGUI {
         created.setShopType(ShopType.BUY);
         created.setItemType(itemType);
         created.setMaterial(material);
-        created.setUnitPrice(0);
+        created.setUnitPrice(minPrice());
         created.setLimitAmount(0);
         created.setLimitSeconds(0);
         created.setPermission(null);
@@ -354,6 +354,9 @@ public class ShopPriceEditGUI extends ShopPriceGUI {
     // ==================== 修改动作 ====================
 
     private void adjustPrice(double value) {
+        if (!Double.isFinite(value)) {
+            return;
+        }
         price.setUnitPrice(round(Math.max(minPrice(), value)));
         build();
     }
@@ -404,6 +407,11 @@ public class ShopPriceEditGUI extends ShopPriceGUI {
      * 把当前工作副本写入指定方向：没上架就上架，已上架就更新价格与限制。
      */
     private void save(ShopType type) {
+        if (!Double.isFinite(price.getUnitPrice()) || price.getUnitPrice() < minPrice()) {
+            plugin.getMessageManager().send(player, "price-below-minimum",
+                    "min", formatPrice(minPrice()));
+            return;
+        }
         ShopPrice saved = priceManager.savePrice(type, material, price.getUnitPrice(),
                 price.getLimitAmount(), (long) price.getLimitSeconds());
         if (saved == null) {
@@ -456,6 +464,11 @@ public class ShopPriceEditGUI extends ShopPriceGUI {
             } else {
                 try {
                     double value = Double.parseDouble(message.trim());
+                    if (!Double.isFinite(value)) {
+                        plugin.getMessageManager().send(player, "invalid-price");
+                        reopen();
+                        return;
+                    }
                     if (value < minPrice()) {
                         plugin.getMessageManager().send(player, "price-below-minimum",
                                 "min", formatPrice(minPrice()));

@@ -224,18 +224,49 @@ public class DatabaseManager {
         // 限购统计查询的索引（已存在时忽略）
         createIndexIfMissing("shop_trade_logs", "idx_shop_logs_lookup",
                 "CREATE INDEX idx_shop_logs_lookup ON shop_trade_logs (shop_type, item_type, trade_time)");
+        // 玩家市场/信箱/历史记录的高频查询索引
+        createIndexIfMissing("player_listings", "idx_listings_status_post_time",
+                "CREATE INDEX idx_listings_status_post_time ON player_listings (status, post_time)");
+        createIndexIfMissing("player_listings", "idx_listings_seller",
+                "CREATE INDEX idx_listings_seller ON player_listings (seller, status)");
+        createIndexIfMissing("mailbox", "idx_mailbox_player_received",
+                "CREATE INDEX idx_mailbox_player_received ON mailbox (player_uuid, received)");
+        createIndexIfMissing("trade_records", "idx_records_buyer_time",
+                "CREATE INDEX idx_records_buyer_time ON trade_records (buyer, trade_time)");
+        createIndexIfMissing("trade_records", "idx_records_seller_time",
+                "CREATE INDEX idx_records_seller_time ON trade_records (seller, trade_time)");
     }
 
     /**
-     * 创建索引，索引已存在时数据库会报错，这里直接忽略。
+     * 创建索引：已存在则跳过；其他失败（SQL 写错、权限不足等）输出警告而不是静默吞掉。
      */
     private void createIndexIfMissing(String table, String indexName, String sql) {
         try (Connection conn = getConnection();
              java.sql.Statement stmt = conn.createStatement()) {
             stmt.execute(sql);
-        } catch (SQLException ignored) {
-            // 索引已存在
+        } catch (SQLException e) {
+            if (indexExists(table, indexName)) {
+                return;
+            }
+            plugin.getLogger().warning("Failed to create index " + indexName + " on " + table
+                    + ": " + e.getMessage());
         }
+    }
+
+    private boolean indexExists(String table, String indexName) {
+        try (Connection conn = getConnection();
+             java.sql.ResultSet rs = conn.getMetaData().getIndexInfo(
+                     conn.getCatalog(), null, table, false, false)) {
+            while (rs.next()) {
+                String name = rs.getString("INDEX_NAME");
+                if (name != null && name.equalsIgnoreCase(indexName)) {
+                    return true;
+                }
+            }
+        } catch (SQLException ignored) {
+            // 元数据不可用时按“不存在”处理，让上层输出创建失败的警告
+        }
+        return false;
     }
 
     /**

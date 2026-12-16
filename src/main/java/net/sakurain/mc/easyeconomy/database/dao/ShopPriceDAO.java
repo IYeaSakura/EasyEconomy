@@ -69,7 +69,7 @@ public class ShopPriceDAO {
      * <p>先尝试 UPDATE，没有命中再 INSERT，这样 SQLite 与 MySQL 都能正常工作，
      * 不需要各自的 UPSERT 语法。</p>
      */
-    public void upsert(ShopPrice price) throws SQLException {
+    public synchronized void upsert(ShopPrice price) throws SQLException {
         String updateSql = "UPDATE shop_prices SET unit_price = ?, limit_amount = ?, limit_seconds = ?, "
                 + "permission = ?, display_name = ?, updated_at = ? WHERE shop_type = ? AND item_type = ?";
         try (Connection conn = databaseManager.getConnection();

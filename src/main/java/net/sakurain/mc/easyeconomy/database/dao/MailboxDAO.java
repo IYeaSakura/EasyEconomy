@@ -48,27 +48,23 @@ public class MailboxDAO {
      * 向玩家信箱存入货币。如果已有未领取的货币条目，则自动合并金额。
      */
     public void depositCurrency(UUID playerUuid, double amount) throws SQLException {
-        String selectSql = "SELECT id, currency_amount FROM mailbox WHERE player_uuid = ? AND entry_type = ? AND received = FALSE LIMIT 1";
+        if (!Double.isFinite(amount) || amount <= 0) {
+            throw new SQLException("Invalid mailbox currency amount: " + amount);
+        }
+        // 单条原子 UPDATE 累加：不会把金额写到已被并发领取的条目上，也不会丢失并发入账
+        String updateSql = "UPDATE mailbox SET currency_amount = currency_amount + ? "
+                + "WHERE player_uuid = ? AND entry_type = ? AND received = FALSE";
         try (Connection conn = databaseManager.getConnection();
-             PreparedStatement ps = conn.prepareStatement(selectSql)) {
-            ps.setString(1, playerUuid.toString());
-            ps.setString(2, MailboxType.CURRENCY.name());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    int id = rs.getInt("id");
-                    double newAmount = rs.getDouble("currency_amount") + amount;
-                    String updateSql = "UPDATE mailbox SET currency_amount = ? WHERE id = ?";
-                    try (PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
-                        updatePs.setDouble(1, newAmount);
-                        updatePs.setInt(2, id);
-                        updatePs.executeUpdate();
-                    }
-                    return;
-                }
+             PreparedStatement ps = conn.prepareStatement(updateSql)) {
+            ps.setDouble(1, amount);
+            ps.setString(2, playerUuid.toString());
+            ps.setString(3, MailboxType.CURRENCY.name());
+            if (ps.executeUpdate() > 0) {
+                return;
             }
         }
 
-        // 没有现有货币条目，新建
+        // 没有未领取的货币条目，新建
         MailboxEntry entry = new MailboxEntry(
                 playerUuid,
                 MailboxType.CURRENCY,
@@ -82,9 +78,54 @@ public class MailboxDAO {
     }
 
     /**
+     * 原子领取条目：仅当尚未领取时把它标记为已领取。
+     *
+     * @return 是否由本次调用成功抢占到领取权
+     */
+    public boolean claim(int id) throws SQLException {
+        String sql = "UPDATE mailbox SET received = TRUE WHERE id = ? AND received = FALSE";
+        try (Connection conn = databaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    /**
+     * 部分领取货币后写回剩余金额，并把条目恢复为未领取（仅能恢复由本次调用占用的条目）。
+     */
+    public boolean restoreClaimedCurrency(int id, double remaining) throws SQLException {
+        if (!Double.isFinite(remaining) || remaining < 0) {
+            throw new SQLException("Invalid mailbox currency amount: " + remaining);
+        }
+        String sql = "UPDATE mailbox SET currency_amount = ?, received = FALSE WHERE id = ? AND received = TRUE";
+        try (Connection conn = databaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDouble(1, remaining);
+            ps.setInt(2, id);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    /**
+     * 领取失败时撤销抢占标记，保留原有条目内容。
+     */
+    public boolean releaseClaim(int id) throws SQLException {
+        String sql = "UPDATE mailbox SET received = FALSE WHERE id = ? AND received = TRUE";
+        try (Connection conn = databaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    /**
      * 更新信箱条目的货币金额（部分领取后）。
      */
     public void updateCurrencyAmount(int id, double amount) throws SQLException {
+        if (!Double.isFinite(amount) || amount < 0) {
+            throw new SQLException("Invalid mailbox currency amount: " + amount);
+        }
         String sql = "UPDATE mailbox SET currency_amount = ? WHERE id = ?";
         try (Connection conn = databaseManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -124,6 +165,7 @@ public class MailboxDAO {
     }
 
     public void markReceived(int id) throws SQLException {
+        // 保留旧方法供兼容调用；新逻辑应使用条件更新 claim()
         String sql = "UPDATE mailbox SET received = TRUE WHERE id = ?";
         try (Connection conn = databaseManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {

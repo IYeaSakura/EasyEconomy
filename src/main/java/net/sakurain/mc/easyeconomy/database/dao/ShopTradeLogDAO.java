@@ -66,6 +66,29 @@ public class ShopTradeLogDAO {
     }
 
     /**
+     * 查询某个物品在指定时间之后最早的一笔成交时间；没有成交返回 {@code null}。
+     * 用于重启恢复限购窗口时尽量贴近原周期边界，而不是从重启时刻重新开始计时。
+     */
+    public LocalDateTime earliestSince(ShopType shopType, String itemType, LocalDateTime since)
+            throws SQLException {
+        String sql = "SELECT MIN(trade_time) FROM shop_trade_logs "
+                + "WHERE shop_type = ? AND item_type = ? AND trade_time >= ?";
+        try (Connection conn = databaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, shopType.getKey());
+            ps.setString(2, itemType);
+            ps.setTimestamp(3, Timestamp.valueOf(since));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    Timestamp ts = rs.getTimestamp(1);
+                    return ts == null ? null : ts.toLocalDateTime();
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * 统计指定时间之后所有物品的成交数量，键为 {@code 方向:材质}。
      */
     public Map<String, Integer> sumAllSince(LocalDateTime since) throws SQLException {

@@ -3,7 +3,10 @@ package net.sakurain.mc.easyeconomy.economy;
 import net.sakurain.mc.easyeconomy.EasyEconomy;
 
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 经济服务门面。
@@ -28,10 +31,15 @@ public class EconomyService {
 
     private final EasyEconomy plugin;
     private final InternalEconomyProvider internal;
-    private EconomyProvider provider;
+    private volatile EconomyProvider provider;
 
     /** 玩家名缓存：外部经济插件模式下用于余额排行榜快照 */
     private final java.util.Map<java.util.UUID, String> names = new java.util.concurrent.ConcurrentHashMap<>();
+    /** 快照节流：同一玩家短时间内的多次经济操作合并写入，只保留最后一次余额 */
+    private final java.util.Map<UUID, Long> lastSnapshotAt = new ConcurrentHashMap<>();
+    /** 已安排延迟补拍的玩家，避免节流窗口内重复排队 */
+    private final Set<UUID> snapshotPending = ConcurrentHashMap.newKeySet();
+    private static final long SNAPSHOT_MIN_INTERVAL_MS = 1000L;
 
     public EconomyService(EasyEconomy plugin, InternalEconomyProvider internal) {
         this.plugin = plugin;
@@ -91,6 +99,39 @@ public class EconomyService {
         plugin.getLogger().info("Economy provider: INTERNAL (" + internal.currencyName() + ")");
     }
 
+    /**
+     * 在 Vault 经济服务晚注册时重新挂钩。
+     *
+     * <p>只有当配置为 AUTO / VAULT 且当前并非 Vault 实现时才尝试；内置模式下为无操作。
+     * 由于 {@link #initialize()} 会把非法配置规范化，这里重新读取配置判断用户意图。</p>
+     *
+     * @return 是否成功切换到 Vault 实现
+     */
+    public boolean rehookVaultIfNeeded() {
+        String configured = plugin.getConfigManager().getString("economy.provider", MODE_AUTO);
+        String mode = configured == null ? MODE_AUTO : configured.trim().toUpperCase(Locale.ROOT);
+        if (MODE_INTERNAL.equals(mode)) {
+            return false;
+        }
+        VaultEconomyProvider vault = VaultEconomyProvider.tryHook();
+        if (vault == null) {
+            return false;
+        }
+        if (provider instanceof VaultEconomyProvider current && current.economy() == vault.economy()) {
+            return false;
+        }
+        boolean wasVault = provider instanceof VaultEconomyProvider;
+        this.provider = vault;
+        plugin.getLogger().info((wasVault ? "已重新绑定 Vault 经济服务：" : "已重新挂钩 Vault 经济服务：")
+                + vault.name());
+        return true;
+    }
+
+    /** 当前经济来源是否为 Vault 外部实现。 */
+    public boolean isVault() {
+        return provider instanceof VaultEconomyProvider;
+    }
+
     public EconomyProvider provider() {
         return provider;
     }
@@ -145,8 +186,54 @@ public class EconomyService {
         if (isInternal() || uuid == null) {
             return;
         }
+        long now = System.currentTimeMillis();
+        Long last = lastSnapshotAt.get(uuid);
+        if (last != null) {
+            long elapsed = now - last;
+            if (elapsed < SNAPSHOT_MIN_INTERVAL_MS) {
+                // 节流窗口内的操作合并成一次延迟补拍：用最新余额补写，避免最后一次变动被永久丢弃
+                if (snapshotPending.add(uuid)) {
+                    long delay = Math.max(1L, SNAPSHOT_MIN_INTERVAL_MS - elapsed);
+                    plugin.getServer().getAsyncScheduler().runDelayed(plugin, task -> {
+                        snapshotPending.remove(uuid);
+                        lastSnapshotAt.remove(uuid);
+                        if (plugin.getServer().getPlayer(uuid) != null) {
+                            syncSnapshot(uuid);
+                        }
+                    }, delay, TimeUnit.MILLISECONDS);
+                }
+                return;
+            }
+        }
+        lastSnapshotAt.put(uuid, now);
         double balance = provider.getBalance(uuid);
         plugin.getBalanceManager().recordSnapshot(uuid, playerName(uuid), balance);
+    }
+
+    /**
+     * 把当前所有在线玩家的余额写入排行榜快照（外部经济模式下）。
+     *
+     * <p>切换到 Vault 经济后，{@code player_balances} 里可能还留着旧内置货币余额，
+     * 或者根本没有在线玩家的快照行；主动刷新一次，避免排行榜显示 0 或漏掉整名玩家。</p>
+     */
+    public void syncSnapshotsForOnlinePlayers() {
+        if (isInternal()) {
+            return;
+        }
+        for (org.bukkit.entity.Player player : plugin.getServer().getOnlinePlayers()) {
+            syncSnapshot(player.getUniqueId());
+        }
+    }
+
+    /**
+     * 玩家退出时清理快照节流状态，避免 map 随在线过的玩家无限增长。
+     */
+    public void forgetSnapshotState(UUID uuid) {
+        if (uuid == null) {
+            return;
+        }
+        lastSnapshotAt.remove(uuid);
+        snapshotPending.remove(uuid);
     }
 
     public double getBalance(UUID uuid) {
@@ -215,6 +302,7 @@ public class EconomyService {
     }
 
     public void unloadPlayer(UUID uuid) {
+        forgetSnapshotState(uuid);
         provider.unloadPlayer(uuid);
     }
 

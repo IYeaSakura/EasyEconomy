@@ -50,6 +50,27 @@ public class StringUtil {
         return index < 0 ? "" : text.substring(index);
     }
 
+    /** 匹配文本中的数字片段（支持正负号、千位分隔符、小数分隔符与空格分组）。 */
+    private static final java.util.regex.Pattern NUMBER_TOKEN =
+            java.util.regex.Pattern.compile("[-+]?(?:\\d[\\d.,\\s]*\\d|\\d)");
+
+    /**
+     * 把文本中第一个数字片段替换为指定内容，保留前后的货币名 / 符号。
+     *
+     * <p>用于外部经济插件的格式化结果：它们可能把小数抹掉，
+     * 这时需要把数字整体换回精确金额，而不是把小数直接拼到货币名后面。</p>
+     */
+    public static String replaceNumberToken(String text, String replacement) {
+        if (text == null) {
+            return replacement;
+        }
+        java.util.regex.Matcher matcher = NUMBER_TOKEN.matcher(text);
+        if (!matcher.find()) {
+            return text.isEmpty() ? replacement : replacement + " " + text;
+        }
+        return matcher.replaceFirst(java.util.regex.Matcher.quoteReplacement(replacement));
+    }
+
     public static String capitalize(String text) {
         if (text == null || text.isEmpty()) {
             return text;

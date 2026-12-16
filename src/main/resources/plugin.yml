@@ -37,6 +37,11 @@ commands:
     aliases: [baltop, moneytop]
     permission: easyeconomy.balancetop
     permission-message: "<red>You don't have permission to use this command."
+  easyeconomy:
+    description: EasyEconomy admin command / 管理命令
+    usage: /easyeconomy info
+    permission: easyeconomy.command.info
+    permission-message: "<red>You don't have permission to use this command."
 
 permissions:
   easyeconomy.command.shop:
@@ -66,6 +71,9 @@ permissions:
   easyeconomy.command.show:
     description: View currency information
     default: true
+  easyeconomy.command.info:
+    description: View EasyEconomy diagnostics including the actual mounted economy provider
+    default: op
   easyeconomy.balance:
     description: Check your balance
     default: true
@@ -89,6 +97,7 @@ permissions:
     default: op
     children:
       easyeconomy.command.reload: true
+      easyeconomy.command.info: true
       easyeconomy.balance.others: true
       easyeconomy.admin.price: true
   easyeconomy.admin.price:

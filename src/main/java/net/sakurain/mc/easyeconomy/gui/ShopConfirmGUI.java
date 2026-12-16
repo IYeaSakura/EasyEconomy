@@ -1,5 +1,6 @@
 package net.sakurain.mc.easyeconomy.gui;
 
+import net.sakurain.mc.easyeconomy.EasyEconomy;
 import net.sakurain.mc.easyeconomy.util.ItemUtil;
 import net.kyori.adventure.text.Component;
 import net.sakurain.mc.easyeconomy.feature.Feature;
@@ -15,7 +16,6 @@ import org.bukkit.inventory.meta.ItemMeta;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * 购买确认界面。
@@ -24,11 +24,31 @@ public class ShopConfirmGUI extends AbstractGUI {
 
     private final int listingId;
     private final int returnPage;
+    private final PlayerListing listing;
 
-    public ShopConfirmGUI(Player player, int listingId, int returnPage) {
+    public static void openAsync(Player player, int listingId, int returnPage) {
+        EasyEconomy plugin = EasyEconomy.getInstance();
+        plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
+            PlayerListing listing = null;
+            try {
+                listing = plugin.getDatabaseManager().getPlayerListingDAO()
+                        .findById(listingId).orElse(null);
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to load listing: " + e.getMessage());
+            }
+            final PlayerListing loaded = listing;
+            plugin.getServer().getGlobalRegionScheduler().run(plugin, t -> {
+                if (!player.isOnline()) return;
+                new ShopConfirmGUI(player, listingId, returnPage, loaded).open();
+            });
+        });
+    }
+
+    private ShopConfirmGUI(Player player, int listingId, int returnPage, PlayerListing listing) {
         super(player, "confirm-menu", 6);
         this.listingId = listingId;
         this.returnPage = returnPage;
+        this.listing = listing;
         initialize();
     }
 
@@ -36,21 +56,12 @@ public class ShopConfirmGUI extends AbstractGUI {
     public void initialize() {
         fillBorder(plugin.getGuiManager().getBorderMaterial());
 
-        Optional<PlayerListing> optional;
-        try {
-            optional = plugin.getDatabaseManager().getPlayerListingDAO().findById(listingId);
-        } catch (SQLException e) {
-            plugin.getLogger().severe("Failed to load listing: " + e.getMessage());
-            return;
-        }
-
-        if (optional.isEmpty()) {
+        if (listing == null) {
             setItem(22, createGuiItem(Material.BARRIER,
                     text("gui.confirm-menu.missing", "<red>挂单已失效"), new ArrayList<>()));
             return;
         }
 
-        PlayerListing listing = optional.get();
         Material fallback = ItemUtil.matchMaterial(listing.getItemType());
         if (fallback == null) fallback = Material.BARRIER;
 
@@ -94,10 +105,10 @@ public class ShopConfirmGUI extends AbstractGUI {
             var result = plugin.getTransactionManager().playerTrade(player, listingId);
             plugin.getMessageManager().send(player, result.getMessageKey(), result.getPlaceholders());
             if (result.isSuccess()) {
-                new ShopPlayerGUI(player, returnPage).open();
+                ShopPlayerGUI.openAsync(player, returnPage, ShopPlayerGUI.SortType.TIME_NEWEST, null);
             }
         } else if (slot == 33 || slot == 49) {
-            new ShopPlayerGUI(player, returnPage).open();
+            ShopPlayerGUI.openAsync(player, returnPage, ShopPlayerGUI.SortType.TIME_NEWEST, null);
         }
     }
 

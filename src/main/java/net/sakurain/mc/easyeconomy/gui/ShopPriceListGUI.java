@@ -61,7 +61,7 @@ public class ShopPriceListGUI extends ShopPriceGUI {
                 lang("price-admin.list.header"),
                 langList("price-admin.list.header-lore")));
         set(4, icon(Material.PAPER,
-                lang("price-admin.list.stats"),
+                lang("price-admin.list.stats", "count", String.valueOf(all.size())),
                 langList("price-admin.list.stats-lore", "count", String.valueOf(all.size()))));
         set(8, icon(Material.GOLD_INGOT,
                 lang("price-admin.list.add-held"),

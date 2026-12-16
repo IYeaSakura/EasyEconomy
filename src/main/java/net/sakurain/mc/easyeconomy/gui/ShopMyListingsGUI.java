@@ -1,5 +1,6 @@
 package net.sakurain.mc.easyeconomy.gui;
 
+import net.sakurain.mc.easyeconomy.EasyEconomy;
 import net.sakurain.mc.easyeconomy.util.ItemUtil;
 import net.kyori.adventure.text.Component;
 import net.sakurain.mc.easyeconomy.feature.Feature;
@@ -23,22 +24,31 @@ import java.util.List;
  */
 public class ShopMyListingsGUI extends ConfigurableGUI {
 
-    public ShopMyListingsGUI(Player player) {
-        super(player, "my-listings-menu");
-        loadLayout();
-        showListings();
+    public static void openAsync(Player player) {
+        EasyEconomy plugin = EasyEconomy.getInstance();
+        plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
+            List<PlayerListing> listings;
+            try {
+                listings = plugin.getDatabaseManager().getPlayerListingDAO()
+                        .findBySeller(player.getUniqueId());
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to load listings: " + e.getMessage());
+                return;
+            }
+            plugin.getServer().getGlobalRegionScheduler().run(plugin, t -> {
+                if (!player.isOnline()) return;
+                new ShopMyListingsGUI(player, listings).open();
+            });
+        });
     }
 
-    private void showListings() {
-        List<PlayerListing> listings;
-        try {
-            listings = plugin.getDatabaseManager().getPlayerListingDAO()
-                    .findBySeller(player.getUniqueId());
-        } catch (SQLException e) {
-            plugin.getLogger().severe("Failed to load listings: " + e.getMessage());
-            return;
-        }
+    private ShopMyListingsGUI(Player player, List<PlayerListing> listings) {
+        super(player, "my-listings-menu");
+        loadLayout();
+        showListings(listings);
+    }
 
+    private void showListings(List<PlayerListing> listings) {
         listings = listings.stream()
                 .filter(l -> l.getStatus() == ListingStatus.ACTIVE)
                 .toList();
@@ -121,7 +131,7 @@ public class ShopMyListingsGUI extends ConfigurableGUI {
             var result = plugin.getTransactionManager().cancelListing(player, listing.getId());
             plugin.getMessageManager().send(player, result.getMessageKey(), result.getPlaceholders());
             if (result.isSuccess()) {
-                new ShopMyListingsGUI(player).open();
+                openAsync(player);
             }
         }
     }

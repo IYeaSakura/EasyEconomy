@@ -12,8 +12,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 余额管理器。
@@ -38,6 +40,21 @@ public class BalanceManager {
 
     /** 脏数据集合：防止重复入队 */
     private final Set<UUID> dirtySet = ConcurrentHashMap.newKeySet();
+
+    /** 正在异步加载余额的玩家（避免同一玩家重复排队） */
+    private final Map<UUID, CompletableFuture<Void>> pendingLoads = new ConcurrentHashMap<>();
+
+    /** 加载过程中玩家已退出：加载完成后直接落库并移出缓存 */
+    private final Set<UUID> unloadedWhileLoading = ConcurrentHashMap.newKeySet();
+
+    /** 余额加载失败（数据库异常）的玩家；失败期间拒绝经济写入并稍后重试，避免用 0/初始值覆盖真实余额 */
+    private final Set<UUID> failedLoads = ConcurrentHashMap.newKeySet();
+
+    /** 已安排加载重试的 UUID，避免失败被多个调用方重复排队 */
+    private final Set<UUID> retryScheduled = ConcurrentHashMap.newKeySet();
+    /** 连续加载重试次数；超过上限后清除 failedLoads，允许下次外部请求重新尝试 */
+    private final Map<UUID, Integer> retryAttempts = new ConcurrentHashMap<>();
+    private static final int MAX_LOAD_RETRIES = 6;
 
     /** 异步写入线程 */
     private Thread flushThread;
@@ -93,6 +110,9 @@ public class BalanceManager {
             flushThread.interrupt();
             flushThread = null;
         }
+        // 放行仍在等待加载结果的调用，避免关服时长时间阻塞
+        pendingLoads.values().forEach(future -> future.complete(null));
+        pendingLoads.clear();
         flushSync();
         plugin.getLogger().info("BalanceManager shutdown, final flush completed.");
     }
@@ -107,14 +127,54 @@ public class BalanceManager {
      * 获取玩家余额（O(1) 内存查询）。
      */
     public double getBalance(UUID uuid) {
-        return cache.getOrDefault(uuid, 0.0);
+        if (failedLoads.contains(uuid)) {
+            triggerLoad(uuid);
+            return 0.0;
+        }
+        if (cache.containsKey(uuid)) {
+            return cache.get(uuid);
+        }
+        // 主线程不阻塞等待数据库：触发异步加载后本次返回 0，后续调用拿到真实余额。
+        // 写入类操作会通过 ensureLoaded 拒绝在未加载时写入，不会把 0 写回数据库。
+        if (Bukkit.isPrimaryThread()) {
+            triggerLoad(uuid);
+            return 0.0;
+        }
+        if (ensureLoaded(uuid)) {
+            return cache.getOrDefault(uuid, 0.0);
+        }
+        return 0.0;
     }
 
     /**
      * 检查玩家是否有足够余额。
      */
     public boolean has(UUID uuid, double amount) {
-        return getBalance(uuid) >= amount;
+        if (!Double.isFinite(amount)) return false;
+        if (amount <= 0) return true;
+        return ensureLoaded(uuid) && cache.getOrDefault(uuid, 0.0) >= amount;
+    }
+
+    /**
+     * 读取内存缓存中的余额（不触发加载），供排行榜合并在线玩家的最新余额。
+     */
+    public Double getCachedBalance(UUID uuid) {
+        return cache.get(uuid);
+    }
+
+    /**
+     * 供只读逻辑（如 canReceive）判断余额是否已就绪；未就绪时触发异步加载并返回 false。
+     */
+    public boolean isLoaded(UUID uuid) {
+        if (failedLoads.contains(uuid)) {
+            triggerLoad(uuid);
+            return false;
+        }
+        if (cache.containsKey(uuid)) {
+            return true;
+        }
+        triggerLoad(uuid);
+        return false;
     }
 
     // ==================== 修改操作 ====================
@@ -125,7 +185,10 @@ public class BalanceManager {
      * @return 实际存入金额（受 maxBalance 限制）
      */
     public double deposit(UUID uuid, double amount, String reason) {
-        if (amount <= 0) return 0;
+        if (!Double.isFinite(amount) || amount <= 0) return 0;
+        // 必须先确认该 UUID 的余额已从数据库加载完成；未加载（例如离线卖家）时
+        // 同步加载后再累加，绝不能以 0 为基准写入并覆盖数据库中的真实余额。
+        if (!ensureLoaded(uuid)) return 0;
 
         double oldBalance;
         double newBalance;
@@ -151,7 +214,9 @@ public class BalanceManager {
      * @return 是否成功（余额不足时返回 false）
      */
     public boolean withdraw(UUID uuid, double amount, String reason) {
+        if (!Double.isFinite(amount)) return false;
         if (amount <= 0) return true;
+        if (!ensureLoaded(uuid)) return false;
 
         double oldBalance;
         double newBalance;
@@ -174,8 +239,9 @@ public class BalanceManager {
      * 设置余额（管理员操作）。
      */
     public boolean setBalance(UUID uuid, double amount, String reason) {
-        if (amount < 0) return false;
+        if (!Double.isFinite(amount) || amount < 0) return false;
         if (amount > currency.getMaxBalance()) return false;
+        if (!ensureLoaded(uuid)) return false;
 
         double oldBalance;
         double newBalance;
@@ -197,16 +263,23 @@ public class BalanceManager {
      * @return 是否成功
      */
     public boolean transfer(UUID from, UUID to, double amount, String reason) {
-        if (amount <= 0) return false;
+        if (!Double.isFinite(amount) || amount <= 0) return false;
         if (from.equals(to)) return false;
+        if (!ensureLoaded(from) || !ensureLoaded(to)) return false;
 
-        UUID first = from.compareTo(to) < 0 ? from : to;
-        UUID second = from.compareTo(to) < 0 ? to : from;
+        // 条纹锁按数组下标从小到大获取，避免两个方向相反的转账互相等待造成死锁
+        int firstLock = lockIndex(from);
+        int secondLock = lockIndex(to);
+        if (firstLock > secondLock) {
+            int swap = firstLock;
+            firstLock = secondLock;
+            secondLock = swap;
+        }
 
         double fromOld, fromNew, toOld, toNew;
 
-        synchronized (getLock(first)) {
-            synchronized (getLock(second)) {
+        synchronized (LOCKS[firstLock]) {
+            synchronized (LOCKS[secondLock]) {
                 fromOld = cache.getOrDefault(from, 0.0);
                 if (fromOld < amount) {
                     return false;
@@ -233,37 +306,245 @@ public class BalanceManager {
     // ==================== 玩家生命周期 ====================
 
     /**
-     * 玩家加入时：加载余额到缓存。
+     * 玩家加入时：异步加载余额到缓存，避免在加入事件的主线程里做数据库 IO。
+     * 加载期间若有经济操作会等待加载完成（见 {@link #awaitLoad(UUID)}），保证不会读到 0 或被覆盖。
      */
     public void loadPlayer(UUID uuid) {
-        if (cache.containsKey(uuid)) return;
-
-        try {
-            Double balance = balanceDAO.findByUuid(uuid);
-            if (balance != null) {
-                cache.put(uuid, balance);
+        synchronized (getLock(uuid)) {
+            // 玩家重新登录：清掉上一次退出留下的离线标记，避免旧加载任务收尾时误删在线玩家的缓存。
+            // 离线重试/后台加载则必须保留离线标记，加载完成后才能落库并移出缓存，防止离线缓存无限增长。
+            if (plugin.getServer().getPlayer(uuid) != null) {
+                unloadedWhileLoading.remove(uuid);
             } else {
-                // 新玩家，发放初始余额
-                cache.put(uuid, currency.getStartingBalance());
-                markDirty(uuid);
-                plugin.getLogger().info("New player " + uuid + " initialized with " + currency.getStartingBalance() + " " + currency.getDisplayName());
+                unloadedWhileLoading.add(uuid);
             }
+            if (cache.containsKey(uuid) || pendingLoads.containsKey(uuid)) return;
+
+            CompletableFuture<Void> future = new CompletableFuture<>();
+            pendingLoads.put(uuid, future);
+            plugin.getServer().getAsyncScheduler().runNow(plugin, task -> runAsyncLoad(uuid, future));
+        }
+    }
+
+    private void runAsyncLoad(UUID uuid, CompletableFuture<Void> future) {
+        Throwable error = null;
+        try {
+            loadPlayerNow(uuid);
+        } catch (Throwable t) {
+            error = t;
+            failedLoads.add(uuid);
+            plugin.getLogger().severe("Failed to load balance for " + uuid + ": " + t.getMessage());
+        }
+        // 先完成退出收尾/缓存清理，再唤醒等待者，避免等待方修改余额后标记被收尾误清
+        finishLoad(uuid, future);
+        if (error == null) {
+            clearLoadFailureState(uuid);
+            future.complete(null);
+        } else {
+            future.completeExceptionally(error);
+            scheduleLoadRetry(uuid);
+        }
+    }
+
+    private void clearLoadFailureState(UUID uuid) {
+        failedLoads.remove(uuid);
+        retryAttempts.remove(uuid);
+    }
+
+    private void triggerLoad(UUID uuid) {
+        // 只为在线玩家排队异步加载；离线 UUID 的只读查询不保留缓存，避免离线缓存无限增长
+        if (plugin.getServer().getPlayer(uuid) == null) {
+            return;
+        }
+        loadPlayer(uuid);
+    }
+
+    private void finishLoad(UUID uuid, CompletableFuture<Void> future) {
+        pendingLoads.remove(uuid, future);
+        boolean offlineCleanup;
+        Double balance;
+        synchronized (getLock(uuid)) {
+            // 仅当加载期间玩家确实退出（且没有重新登录）时才落库并移出缓存
+            offlineCleanup = unloadedWhileLoading.remove(uuid) && plugin.getServer().getPlayer(uuid) == null;
+            balance = offlineCleanup ? cache.get(uuid) : null;
+        }
+        if (!offlineCleanup || balance == null) {
+            return;
+        }
+        try {
+            balanceDAO.upsert(uuid, balance);
         } catch (SQLException e) {
-            plugin.getLogger().severe("Failed to load balance for " + uuid + ": " + e.getMessage());
-            cache.put(uuid, currency.getStartingBalance());
+            synchronized (getLock(uuid)) {
+                markDirty(uuid);
+            }
+            plugin.getLogger().warning("Failed to persist balance for " + uuid
+                    + ": " + e.getMessage());
+            return;
+        }
+        synchronized (getLock(uuid)) {
+            if (plugin.getServer().getPlayer(uuid) != null) {
+                // 清理期间玩家重新登录：保留缓存，避免在线玩家读到 0
+                return;
+            }
+            if (cache.remove(uuid, balance)) {
+                dirtySet.remove(uuid);
+                dirtyQueue.remove(uuid);
+            } else if (cache.containsKey(uuid)) {
+                // 清理期间离线入账修改了余额：保留缓存并确保新值会被 flush
+                markDirty(uuid);
+            }
         }
     }
 
     /**
-     * 玩家退出时：标记脏数据（等待批量写入）。
-     * 当缓存超过配置上限时，把该玩家余额立即落库并移出内存，避免无限增长。
+     * 确保指定 UUID 的余额已从数据库加载到缓存。
+     *
+     * <p>写入类操作（存款/取款/设余额/转账）必须在余额真实值已知的前提下进行：
+     * 主线程不等待/不做数据库 IO（未加载时触发异步加载并拒绝本次写入，由调用方退款或稍后重试）；
+     * 非主线程（数据库线程/区域线程）在没有进行中的加载时同步读取一次数据库。</p>
+     */
+    private boolean ensureLoaded(UUID uuid) {
+        if (failedLoads.contains(uuid)) {
+            if (Bukkit.isPrimaryThread()) {
+                triggerLoad(uuid);
+                return false;
+            }
+            return false;
+        }
+        if (cache.containsKey(uuid)) return true;
+
+        CompletableFuture<Void> existing = pendingLoads.get(uuid);
+        if (existing != null) {
+            if (Bukkit.isPrimaryThread()) {
+                // 主线程绝不阻塞等待数据库；加载完成后的下一次操作即可正常进行
+                return false;
+            }
+            awaitLoad(uuid);
+            return cache.containsKey(uuid) && !failedLoads.contains(uuid);
+        }
+
+        if (Bukkit.isPrimaryThread()) {
+            triggerLoad(uuid);
+            return false;
+        }
+
+        CompletableFuture<Void> future = new CompletableFuture<>();
+        existing = pendingLoads.putIfAbsent(uuid, future);
+        if (existing != null) {
+            awaitLoad(uuid);
+            return cache.containsKey(uuid) && !failedLoads.contains(uuid);
+        }
+        boolean loaded = false;
+        try {
+            loadPlayerNow(uuid);
+            loaded = cache.containsKey(uuid);
+        } catch (Exception e) {
+            failedLoads.add(uuid);
+            plugin.getLogger().severe("Failed to load balance for " + uuid + ": " + e.getMessage());
+        }
+        finishLoad(uuid, future);
+        if (loaded) {
+            clearLoadFailureState(uuid);
+            future.complete(null);
+            return true;
+        }
+        future.completeExceptionally(new SQLException("Failed to load balance for " + uuid));
+        scheduleLoadRetry(uuid);
+        return false;
+    }
+
+    /**
+     * 数据库读取失败后延迟重试（在线与离线 UUID 都重试），带次数上限；
+     * 超过上限后清除 failedLoads，让后续请求可以重新尝试加载。
+     */
+    private void scheduleLoadRetry(UUID uuid) {
+        if (!retryScheduled.add(uuid)) {
+            return;
+        }
+        plugin.getServer().getAsyncScheduler().runDelayed(plugin, task -> {
+            retryScheduled.remove(uuid);
+            if (!plugin.isEnabled() || cache.containsKey(uuid) || pendingLoads.containsKey(uuid)) {
+                return;
+            }
+            int attempts = retryAttempts.merge(uuid, 1, Integer::sum);
+            if (attempts > MAX_LOAD_RETRIES) {
+                retryAttempts.remove(uuid);
+                failedLoads.remove(uuid);
+                return;
+            }
+            loadPlayer(uuid);
+        }, 5L, TimeUnit.SECONDS);
+    }
+
+    /**
+     * 执行余额加载。调用方通过 pendingLoads 保证同一 UUID 只有一个加载任务，
+     * 因此这里读取数据库时不持有共享条纹锁，避免慢库阻塞同锁条的其他玩家操作。
+     */
+    private void loadPlayerNow(UUID uuid) throws SQLException {
+        if (cache.containsKey(uuid)) return;
+        Double balance = balanceDAO.findByUuid(uuid);
+        if (balance != null) {
+            if (Double.isFinite(balance)) {
+                cache.put(uuid, balance);
+            } else {
+                plugin.getLogger().warning("Stored balance for " + uuid + " is invalid (" + balance
+                        + "), resetting to 0.");
+                cache.put(uuid, 0.0);
+                markDirty(uuid);
+            }
+        } else {
+            // 新玩家，发放初始余额
+            cache.put(uuid, currency.getStartingBalance());
+            markDirty(uuid);
+            plugin.getLogger().info("New player " + uuid + " initialized with " + currency.getStartingBalance() + " " + currency.getDisplayName());
+        }
+    }
+
+    /**
+     * 如果该玩家正在异步加载余额，最多等待 2 秒直到加载完成。
+     * 正常情况下加入事件后的第一个 tick 内加载已完成，不会真正阻塞。
+     */
+    private void awaitLoad(UUID uuid) {
+        CompletableFuture<Void> future = pendingLoads.get(uuid);
+        if (future == null) return;
+        try {
+            future.get(2, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.TimeoutException e) {
+            plugin.getLogger().warning("Timed out waiting for balance load of " + uuid
+                    + " on " + Thread.currentThread().getName());
+        } catch (Exception ignored) {
+            // 加载失败时由 failedLoads 拒绝写入，调用方回退到当前缓存值
+        }
+    }
+
+    /**
+     * 玩家退出时：同步落库并移出内存缓存，避免余额缓存随在线历史无限增长。
+     * 落库失败时保留缓存（脏标记仍在），下次 flush 会重试，不会丢失余额变动。
      */
     public void unloadPlayer(UUID uuid) {
+        if (failedLoads.remove(uuid)) {
+            // 加载失败过：数据库中的余额未知，不能拿缓存/兜底值覆盖，直接放弃内存状态
+            cache.remove(uuid);
+            dirtySet.remove(uuid);
+            dirtyQueue.remove(uuid);
+            if (pendingLoads.containsKey(uuid)) {
+                unloadedWhileLoading.add(uuid);
+            }
+            return;
+        }
+        if (pendingLoads.containsKey(uuid)) {
+            // 余额尚未加载完成：交给异步加载任务收尾（落库并清理），避免加载完成后重新写回缓存
+            unloadedWhileLoading.add(uuid);
+            return;
+        }
+        if (!cache.containsKey(uuid)) {
+            return;
+        }
         markDirty(uuid);
-
-        int maxSize = plugin.getConfigManager().getInt("cache.balance.maximum-size", 10000);
-        if (maxSize > 0 && cache.size() > maxSize) {
-            flushPlayerSync(uuid);
+        flushPlayerSync(uuid);
+        if (!dirtySet.contains(uuid)) {
             cache.remove(uuid);
         }
     }
@@ -273,6 +554,22 @@ public class BalanceManager {
      */
     public void unloadPlayer(UUID uuid, boolean removeFromCache) {
         if (removeFromCache) {
+            if (failedLoads.remove(uuid)) {
+                cache.remove(uuid);
+                dirtySet.remove(uuid);
+                dirtyQueue.remove(uuid);
+                if (pendingLoads.containsKey(uuid)) {
+                    unloadedWhileLoading.add(uuid);
+                }
+                return;
+            }
+            if (pendingLoads.containsKey(uuid)) {
+                unloadedWhileLoading.add(uuid);
+                return;
+            }
+            if (!cache.containsKey(uuid)) {
+                return;
+            }
             markDirty(uuid);
             flushPlayerSync(uuid);
             cache.remove(uuid);
@@ -321,6 +618,14 @@ public class BalanceManager {
 
             try {
                 balanceDAO.batchUpsert(toWrite);
+                // 离线玩家的入账已落库，移出缓存避免离线 UUID 无限累积。
+                // 使用带旧值的 remove，防止清理时覆盖并发的余额修改。
+                for (Map.Entry<UUID, Double> entry : toWrite.entrySet()) {
+                    UUID uuid = entry.getKey();
+                    if (plugin.getServer().getPlayer(uuid) == null && !dirtySet.contains(uuid)) {
+                        cache.remove(uuid, entry.getValue());
+                    }
+                }
                 plugin.getLogger().fine("Flushed " + toWrite.size() + " balances to database.");
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to flush balances: " + e.getMessage());
@@ -388,7 +693,11 @@ public class BalanceManager {
 
     private Object getLock(UUID uuid) {
         // 使用 UUID 的 hashCode 作为锁，减少锁对象数量
-        return LOCKS[Math.abs(uuid.hashCode() % LOCKS.length)];
+        return LOCKS[lockIndex(uuid)];
+    }
+
+    private static int lockIndex(UUID uuid) {
+        return Math.floorMod(uuid.hashCode(), LOCKS.length);
     }
 
     private static final Object[] LOCKS = new Object[64];
@@ -401,7 +710,15 @@ public class BalanceManager {
     private void fireBalanceEvent(UUID uuid, double oldBalance, double newBalance,
                                    BalanceUpdateEvent.Type type, String reason) {
         BalanceUpdateEvent event = new BalanceUpdateEvent(uuid, oldBalance, newBalance, type, reason);
-        Bukkit.getPluginManager().callEvent(event);
+        // Bukkit events must be dispatched on the main thread. Economy calls from async workers
+        // (e.g. async batch tasks) are handed to the global region scheduler instead of firing
+        // from an illegal thread.
+        if (Bukkit.isPrimaryThread()) {
+            Bukkit.getPluginManager().callEvent(event);
+        } else {
+            plugin.getServer().getGlobalRegionScheduler().run(plugin,
+                    task -> Bukkit.getPluginManager().callEvent(event));
+        }
     }
 
     // ==================== 便捷方法（Player 重载） ====================

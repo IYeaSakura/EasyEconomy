@@ -46,31 +46,43 @@ public final class EasyEconomyAPI {
     // ==================== 货币操作 ====================
 
     public double getBalance(UUID playerUuid) {
-        return provider().getBalance(playerUuid);
+        return plugin.getEconomy().getBalance(playerUuid);
     }
 
     public double getBalance(Player player) {
-        return provider().getBalance(player.getUniqueId());
+        return plugin.getEconomy().getBalance(player.getUniqueId());
     }
 
     public boolean has(UUID playerUuid, double amount) {
-        return provider().has(playerUuid, amount);
+        return plugin.getEconomy().has(playerUuid, amount);
     }
 
     public boolean withdraw(UUID playerUuid, double amount, String reason) {
-        return provider().withdraw(playerUuid, amount, reason);
+        if (!Double.isFinite(amount) || amount <= 0) {
+            return false;
+        }
+        return plugin.getEconomy().withdraw(playerUuid, amount, reason);
     }
 
     public double deposit(UUID playerUuid, double amount, String reason) {
-        return provider().deposit(playerUuid, amount, reason);
+        if (!Double.isFinite(amount) || amount <= 0) {
+            return 0;
+        }
+        return plugin.getEconomy().deposit(playerUuid, amount, reason);
     }
 
     public boolean setBalance(UUID playerUuid, double amount, String reason) {
-        return provider().setBalance(playerUuid, amount, reason);
+        if (!Double.isFinite(amount) || amount < 0) {
+            return false;
+        }
+        return plugin.getEconomy().setBalance(playerUuid, amount, reason);
     }
 
     public boolean transfer(UUID from, UUID to, double amount, String reason) {
-        return provider().transfer(from, to, amount, reason);
+        if (!Double.isFinite(amount) || amount <= 0) {
+            return false;
+        }
+        return plugin.getEconomy().transfer(from, to, amount, reason);
     }
 
     // ==================== 格式化 ====================

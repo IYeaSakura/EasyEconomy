@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * 价格管理器。
@@ -41,6 +42,9 @@ public class PriceManager {
     private final ShopPriceDAO priceDAO;
     private final ShopTradeLogDAO tradeLogDAO;
     private final ShopLimitTracker limitTracker = new ShopLimitTracker();
+
+    /** 允许的最低单价，与指令 / 界面保持一致；0、负数、NaN、Infinity 都不能写入价格表 */
+    private static final double MIN_UNIT_PRICE = 0.01;
 
     /** 系统收购：key 为小写材质键 */
     private final Map<String, ShopPrice> buyPrices = new LinkedHashMap<>();
@@ -87,6 +91,18 @@ public class PriceManager {
 
         try {
             for (ShopPrice price : priceDAO.findAll()) {
+                double unitPrice = price.getUnitPrice();
+                if (!Double.isFinite(unitPrice) || unitPrice < MIN_UNIT_PRICE) {
+                    plugin.getLogger().warning("Invalid unit price " + unitPrice + " for "
+                            + price.getShopType().getKey() + ":" + price.getItemType()
+                            + ", clamped to " + MIN_UNIT_PRICE);
+                    price.setUnitPrice(MIN_UNIT_PRICE);
+                    try {
+                        priceDAO.upsert(price);
+                    } catch (SQLException e) {
+                        plugin.getLogger().warning("Failed to persist corrected shop price: " + e.getMessage());
+                    }
+                }
                 if (price.getShopType() == ShopType.SELL) {
                     sellPrices.put(price.getItemType(), price);
                 } else {
@@ -123,8 +139,8 @@ public class PriceManager {
 
             DiscountConfig discount = new DiscountConfig();
             discount.permission = emptyToNull(item.getString("permission", ""));
-            discount.buyMultiplier = item.getDouble("buy-multiplier", 1.0);
-            discount.sellMultiplier = item.getDouble("sell-multiplier", 1.0);
+            discount.buyMultiplier = sanitizeMultiplier(item.getDouble("buy-multiplier", 1.0), 1.0);
+            discount.sellMultiplier = sanitizeMultiplier(item.getDouble("sell-multiplier", 1.0), 1.0);
             if (discount.permission == null) {
                 continue;
             }
@@ -137,18 +153,27 @@ public class PriceManager {
      */
     private void restoreLimitUsage() {
         limitTracker.clear();
+        LocalDateTime now = LocalDateTime.now();
         try {
-            long longest = 0;
+            // 按每个物品自己的限购周期分别统计，不能用最长周期统一恢复，
+            // 否则短周期物品会把过去更长时间的成交量错误算进当前周期。
             for (ShopPrice price : allPrices()) {
-                if (price.hasLimit()) {
-                    longest = Math.max(longest, effectivePeriod(price));
+                if (!price.hasLimit()) {
+                    continue;
+                }
+                int period = effectivePeriod(price);
+                if (period <= 0) {
+                    continue;
+                }
+                int used = tradeLogDAO.sumAmount(price.getShopType(), price.getItemType(),
+                        now.minusSeconds(period));
+                if (used > 0) {
+                    LocalDateTime earliest = tradeLogDAO.earliestSince(price.getShopType(),
+                            price.getItemType(), now.minusSeconds(period));
+                    limitTracker.restore(price.getShopType(), price.getItemType(), used, period,
+                            earliest == null ? now : earliest);
                 }
             }
-            if (longest <= 0) {
-                return;
-            }
-            Map<String, Integer> usage = tradeLogDAO.sumAllSince(LocalDateTime.now().minusSeconds(longest));
-            limitTracker.restore(usage);
         } catch (SQLException e) {
             plugin.getLogger().warning("Failed to restore shop limit usage: " + e.getMessage());
         }
@@ -281,7 +306,7 @@ public class PriceManager {
             price.setMaterial(material);
 
             Double unitPrice = readUnitPrice(section, shopType);
-            if (unitPrice == null || unitPrice < 0) {
+            if (unitPrice == null || !Double.isFinite(unitPrice) || unitPrice < MIN_UNIT_PRICE) {
                 plugin.getLogger().warning("Item " + itemKey + " has no valid price, skipped.");
                 continue;
             }
@@ -301,18 +326,20 @@ public class PriceManager {
      */
     private Double readUnitPrice(ConfigurationSection section, ShopType shopType) {
         if (section.contains("price")) {
-            return section.getDouble("price", 0);
+            double price = section.getDouble("price", Double.NaN);
+            return Double.isFinite(price) ? price : null;
         }
 
         double total = shopType == ShopType.BUY
                 ? section.getDouble("reward", Double.NaN)
                 : section.getDouble("cost", Double.NaN);
-        if (Double.isNaN(total)) {
+        if (!Double.isFinite(total)) {
             return null;
         }
 
         int amount = Math.max(1, section.getInt("amount", 1));
-        return total / amount;
+        double unitPrice = total / amount;
+        return Double.isFinite(unitPrice) ? unitPrice : null;
     }
 
     /**
@@ -381,14 +408,16 @@ public class PriceManager {
      * 计算玩家收购单价的实际值（应用折扣）。
      */
     public double getBuyPrice(Player player, ShopPrice price) {
-        return price.getUnitPrice() * getBestBuyMultiplier(player);
+        double result = price.getUnitPrice() * getBestBuyMultiplier(player);
+        return Double.isFinite(result) && result >= 0 ? result : 0.0;
     }
 
     /**
      * 计算玩家出售单价的实际值（应用折扣）。
      */
     public double getSellPrice(Player player, ShopPrice price) {
-        return price.getUnitPrice() * getBestSellMultiplier(player);
+        double result = price.getUnitPrice() * getBestSellMultiplier(player);
+        return Double.isFinite(result) && result >= 0 ? result : 0.0;
     }
 
     /**
@@ -451,11 +480,18 @@ public class PriceManager {
         }
         int period = effectivePeriod(price);
         limitTracker.record(shopType, itemType, amount, period);
-        try {
-            tradeLogDAO.insert(player, shopType, itemType, amount, LocalDateTime.now());
-        } catch (SQLException e) {
-            plugin.getLogger().warning("Failed to record shop trade log: " + e.getMessage());
-        }
+        // 流水写入异步执行，避免在主线程交易时同步做数据库 IO
+        final UUID playerId = player;
+        final ShopType finalShopType = shopType;
+        final String finalItemType = itemType;
+        final int finalAmount = amount;
+        plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
+            try {
+                tradeLogDAO.insert(playerId, finalShopType, finalItemType, finalAmount, LocalDateTime.now());
+            } catch (SQLException e) {
+                plugin.getLogger().warning("Failed to record shop trade log: " + e.getMessage());
+            }
+        });
     }
 
     /**
@@ -496,6 +532,9 @@ public class PriceManager {
      */
     public ShopPrice savePrice(ShopType shopType, Material material, double unitPrice,
                                Integer limitAmount, Long periodSeconds) {
+        if (material == null || !Double.isFinite(unitPrice) || unitPrice < MIN_UNIT_PRICE) {
+            return null;
+        }
         String itemType = material.getKey().getKey().toLowerCase(Locale.ROOT);
 
         ShopPrice price = find(shopType, itemType).orElseGet(() -> {
@@ -601,6 +640,10 @@ public class PriceManager {
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static double sanitizeMultiplier(double value, double defaultValue) {
+        return Double.isFinite(value) && value > 0 ? value : defaultValue;
     }
 
     // ==================== 数据类 ====================

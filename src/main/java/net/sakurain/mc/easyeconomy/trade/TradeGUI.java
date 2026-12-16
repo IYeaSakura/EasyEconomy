@@ -123,9 +123,8 @@ public class TradeGUI implements GuiHandler {
     /**
      * 货币档位：一个图标代表一档金额。
      *
-     * <p>图标沿用金粒 / 金锭 / 金块的材质，但显示名不使用物品原名
-     * （否则玩家会误以为那是可以拿去交易的真实金锭），而是「小额 / 中额 / 大额」，
-     * 并把该档金额直接标在标题上。</p>
+     * <p>图标沿用金粒 / 金锭 / 金块三档材质，标题里直接标出该档金额与货币名
+     * （如「金粒 · 1 金币」），让玩家一眼看出这不是一件可以拿去交易的真实金锭。</p>
      */
     private static final class CoinTier {
         final int slot;
@@ -424,7 +423,11 @@ public class TradeGUI implements GuiHandler {
     }
 
     /**
-     * 底部的可编辑货币图标：显示当前余额、已放入金额与交易后余额。
+     * 底部的可编辑货币图标。
+     *
+     * <p>三档图标的悬停信息保持极短：金额已经在标题里（如「金粒 · 1 金币」），
+     * 所以正文只留三行——已放入、余额与交易后的变化、以及这一格的点击方式。
+     * 更长的规则（报价上限等）统一写在「准备」按钮上，避免同一段话在三个格子里各重复一遍。</p>
      */
     private ItemStack createEditableCoinItem(CoinTier tier, double offer, double balance) {
         double after = Math.max(0, balance - reservedAmount());
@@ -432,17 +435,12 @@ public class TradeGUI implements GuiHandler {
         String amountText = plainAmount(tier.value);
 
         List<String> lore = new ArrayList<>();
-        lore.add(text("gui.trade-menu.coin-unit", "<gray>每档金额: <white>%value% <gray>%currency%",
-                "value", amountText, "currency", currency));
-        lore.addAll(plugin.getMessageManager().guiRawList("gui.trade-menu.coin-hint"));
-        lore.add("");
-        lore.add(text("gui.trade-menu.your-balance", "<gold>当前余额: <white>%amount%",
-                "amount", money(balance)));
-        lore.add(text("gui.trade-menu.your-offer", "<gold>已放入货币: <white>%amount%",
+        lore.add(text("gui.trade-menu.coin-offer", "<gray>已放入 <white>%amount%",
                 "amount", money(offer)));
-        lore.add(text("gui.trade-menu.after-balance", "<green>交易后余额: <white>%amount%",
-                "amount", money(after)));
-        lore.add(text("gui.trade-menu.after-balance-note", "<gray>（只计算自己付出的部分）"));
+        lore.add(text("gui.trade-menu.coin-balance", "<gray>余额 <white>%balance% <dark_gray>→ <white>%after%",
+                "balance", money(balance), "after", money(after)));
+        lore.add(text("gui.trade-menu.coin-click",
+                "<gray>左键 <white>+1<gray> · 右键 <white>-1<gray> · Shift <white>×10"));
 
         return createItem(tier.material,
                 text(tier.nameKey, tier.fallbackName, "value", amountText, "currency", currency),
@@ -594,8 +592,27 @@ public class TradeGUI implements GuiHandler {
     }
 
     public void open() {
+        if (!player.isOnline()) {
+            return;
+        }
+        // 同一玩家若仍停留在旧交易界面，先关闭旧界面（触发其 onClose 归还物品并清理旧会话），
+        // 避免新界面覆盖 OPEN 引用后旧界面失去同步或残留物品
+        TradeGUI previous = OPEN.get(player.getUniqueId());
+        if (previous != null && previous != this) {
+            OPEN.remove(player.getUniqueId(), previous);
+            if (player.getOpenInventory().getTopInventory().getHolder() == previous) {
+                player.closeInventory();
+            }
+        }
         OPEN.put(player.getUniqueId(), this);
         player.openInventory(inventory);
+    }
+
+    /**
+     * 玩家退出时移除其界面引用，避免静态 map 残留。
+     */
+    public static void forget(UUID uuid) {
+        OPEN.remove(uuid);
     }
 
     @Override
@@ -790,7 +807,7 @@ public class TradeGUI implements GuiHandler {
         updateSessionItems();
         var result = plugin.getTradeManager().markReady(player);
         if (!result.success && result.messageKey != null) {
-            plugin.getMessageManager().send(player, result.messageKey);
+            plugin.getMessageManager().send(player, result.messageKey, result.placeholders);
             refreshView();
             refreshPartner();
         }
@@ -802,7 +819,7 @@ public class TradeGUI implements GuiHandler {
     private void handleCancelReady() {
         var result = plugin.getTradeManager().cancelReady(player);
         if (!result.success && result.messageKey != null) {
-            plugin.getMessageManager().send(player, result.messageKey);
+            plugin.getMessageManager().send(player, result.messageKey, result.placeholders);
         }
         refreshView();
         refreshPartner();
