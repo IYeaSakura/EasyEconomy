@@ -3,14 +3,14 @@
 <div align="center">
 
 [![Java](https://img.shields.io/badge/Java-17+-007396?logo=openjdk)](https://openjdk.org/)
-[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1--26.3-004B8D?logo=minecraft)](https://papermc.io/)
+[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1--26.4.1-004B8D?logo=minecraft)](https://papermc.io/)
 [![Maven](https://img.shields.io/badge/Maven-3.9-C71A36?logo=apache-maven)](https://maven.apache.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite)](https://www.sqlite.org/)
 [![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql)](https://www.mysql.com/)
 [![Vault](https://img.shields.io/badge/Vault-compatible-brightgreen)](https://github.com/MilkBowl/VaultAPI)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-A high-performance, highly configurable virtual currency economy plugin for PaperMC / Purpur **1.20.1 – 26.3**.
+A high-performance, highly configurable virtual currency economy plugin for PaperMC / Purpur **1.20.1 – 26.4.1**.
 One JAR across all versions, optional Vault economy integration, independently switchable features, and built-in Chinese/English localization.
 
 [Features](#features) | [Compatibility](#compatibility) | [Tech Stack](#tech-stack) | [Project Structure](#project-structure) | [Getting Started](#getting-started) | [Commands](#commands) | [Configuration](#configuration) | [Localization](#localization) | [Vault Integration](#vault-integration) | [Feature Switches](#feature-switches) | [API Reference](#api-reference) | [Performance](#performance) | [Troubleshooting](#troubleshooting) | [Contributing](#contributing) | [License](#license)
@@ -174,12 +174,17 @@ The GUI behaves like a normal trade, except both sides are operated by you:
 
 | Server Core | Version | Support Status | Notes |
 |-------------|---------|----------------|-------|
-| **Paper** | 1.20.1 – 26.3 | ✅ Fully supported | Primary target; compiled against `paper-api:1.20.1-R0.1-SNAPSHOT` |
-| **Purpur** | 1.20.1 – 26.3 | ✅ Fully supported | Drop-in Paper replacement; no Purpur-specific API used |
+| **Paper** | 1.20.1 – 26.4.1 | ✅ Fully supported | Primary target; compiled against `paper-api:1.20.1-R0.1-SNAPSHOT` |
+| **Purpur** | 1.20.1 – 26.4.1 | ✅ Fully supported | Drop-in Paper replacement; no Purpur-specific API used |
 | **Spigot / CraftBukkit** | any | ❌ Not supported | Uses Adventure text and Paper schedulers |
 | **Folia** | any | ❌ Not supported | See below |
 
-### Why One JAR Covers 1.20.1 – 26.3
+Paper 26.4.1 build 90 is the newest Paper build as of 2026-12-25 but is still beta; 26.3 is the
+current stable line. On 2026-12-25 the source was verified to compile against the 1.20.1 baseline
+and cross-compiled against `26.4.1.build.90-beta`; a Paper 26.4.1 build 90 beta server smoke test
+also loaded and enabled the plugin.
+
+### Why One JAR Covers 1.20.1 – 26.4.1
 
 Three rules together guarantee this:
 
@@ -209,7 +214,7 @@ All scheduling has already migrated to the Paper schedulers as the first step; f
 | Category | Technology | Version |
 |----------|------------|---------|
 | Language | Java | 17+ (release target 17) |
-| Server API | PaperMC API | 1.20.1-R0.1-SNAPSHOT (runs on 1.20.1 – 26.3) |
+| Server API | PaperMC API | 1.20.1-R0.1-SNAPSHOT (runs on 1.20.1 – 26.4.1) |
 | Economy Bridge | VaultAPI | 1.7 (`provided`, not shaded into the JAR) |
 | Build Tool | Maven | 3.9.x |
 | Database (Default) | SQLite | 3.x |
@@ -344,7 +349,7 @@ EasyEconomy/
 
 - **Java**: 17 or newer (release target 17; runs on Java 21 / 25 servers too)
 - **Maven**: 3.9.x or newer (build time only)
-- **Server**: Paper / Purpur 1.20.1 – 26.3
+- **Server**: Paper / Purpur 1.20.1 – 26.4.1
 - **Optional**: Vault + an economy plugin (installing them makes the default `AUTO` mode use Vault instead of the built-in currency)
 
 ### Build
@@ -356,10 +361,13 @@ cd EasyEconomy
 mvn clean package
 
 # Output:
-# target/easyeconomy-1.0.0-SNAPSHOT.jar
+# target/EasyEconomy-1.20.1_26.4.1-1.jar
 ```
 
 VaultAPI is resolved from JitPack, so the first build needs network access (the `https://jitpack.io` repository is already configured in `pom.xml`).
+
+Release artifacts follow `<ProjectName>-<minSupportedPaper>_<maxSupportedPaper>-<build>.jar`,
+for example `EasyEconomy-1.20.1_26.4.1-1.jar`; the build number increments for every release.
 
 ### One-command Build & Deploy (local development)
 
@@ -374,7 +382,7 @@ The deploy target is defined at the top of the script (`SERVER_DIR`) — adjust 
 
 ### Deploy
 
-1. Copy `target/easyeconomy-1.0.0-SNAPSHOT.jar` into the server's `plugins/` directory
+1. Copy `target/EasyEconomy-1.20.1_26.4.1-1.jar` into the server's `plugins/` directory
 2. Restart the server (recommended) or run `/reload`
 3. Default configuration and language files are generated in `plugins/EasyEconomy/`
 

@@ -1,7 +1,7 @@
 name: EasyEconomy
 version: '${project.version}'
 main: net.sakurain.mc.easyeconomy.EasyEconomy
-description: A high-performance virtual currency economy plugin for PaperMC 1.20.1 - 26.3 (Purpur compatible)
+description: A high-performance virtual currency economy plugin for PaperMC 1.20.1 - 26.4.1 (Purpur compatible)
 author: Yuyang.Wang
 api-version: '1.20'
 load: POSTWORLD

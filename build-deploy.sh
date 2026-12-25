@@ -8,7 +8,7 @@ set -euo pipefail
 #   EASYECONOMY_SERVER_DIR="/srv/mc/paper" ./build-deploy.sh
 SERVER_DIR="${EASYECONOMY_SERVER_DIR:-/d/MC/PaperMC 1.21.11 TEST}"
 PLUGIN_DIR="$SERVER_DIR/plugins"
-JAR_NAME="easyeconomy-1.0.0-SNAPSHOT.jar"
+JAR_NAME="EasyEconomy-1.20.1_26.4.1-1.jar"
 
 cd "$(dirname "$0")"
 

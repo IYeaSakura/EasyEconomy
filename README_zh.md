@@ -3,14 +3,14 @@
 <div align="center">
 
 [![Java](https://img.shields.io/badge/Java-17+-007396?logo=openjdk)](https://openjdk.org/)
-[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1--26.3-004B8D?logo=minecraft)](https://papermc.io/)
+[![PaperMC](https://img.shields.io/badge/PaperMC-1.20.1--26.4.1-004B8D?logo=minecraft)](https://papermc.io/)
 [![Maven](https://img.shields.io/badge/Maven-3.9-C71A36?logo=apache-maven)](https://maven.apache.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite)](https://www.sqlite.org/)
 [![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql)](https://www.mysql.com/)
 [![Vault](https://img.shields.io/badge/Vault-compatible-brightgreen)](https://github.com/MilkBowl/VaultAPI)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-一款面向 PaperMC / Purpur **1.20.1 – 26.3** 的高性能、高可配置性虚拟货币经济插件。
+一款面向 PaperMC / Purpur **1.20.1 – 26.4.1** 的高性能、高可配置性虚拟货币经济插件。
 单 JAR 覆盖全部版本、可选对接 Vault 经济体系、所有交易功能独立开关、内置中英双语。
 
 [功能特性](#功能特性) | [兼容性](#兼容性) | [技术栈](#技术栈) | [项目结构](#项目结构) | [快速开始](#快速开始) | [指令列表](#指令列表) | [配置文件](#配置文件) | [多语言](#多语言) | [Vault 对接](#vault-对接) | [功能开关](#功能开关) | [API 参考](#api-参考) | [性能优化](#性能优化) | [故障排除](#故障排除) | [贡献指南](#贡献指南) | [许可证](#许可证)
@@ -174,12 +174,16 @@
 
 | 服务器核心 | 版本 | 支持状态 | 说明 |
 |------------|------|----------|------|
-| **Paper** | 1.20.1 – 26.3 | ✅ 完全支持 | 主要目标；基于 `paper-api:1.20.1-R0.1-SNAPSHOT` 编译 |
-| **Purpur** | 1.20.1 – 26.3 | ✅ 完全支持 | Paper 的直接替代品，无需任何改动 |
+| **Paper** | 1.20.1 – 26.4.1 | ✅ 完全支持 | 主要目标；基于 `paper-api:1.20.1-R0.1-SNAPSHOT` 编译 |
+| **Purpur** | 1.20.1 – 26.4.1 | ✅ 完全支持 | Paper 的直接替代品，无需任何改动 |
 | **Spigot / CraftBukkit** | 任意 | ❌ 不支持 | 使用 Adventure 文本与 Paper 调度器 |
 | **Folia** | 任意 | ❌ 不支持 | 原因见下文 |
 
-### 为什么一个 JAR 能覆盖 1.20.1 – 26.3
+截至 2026-12-25，Paper 26.4.1 build 90 仍处于 beta 阶段，26.3 是当前稳定线。当天已验证源码在
+1.20.1 基线下编译通过，并使用 `26.4.1.build.90-beta` 交叉编译通过；Paper 26.4.1 build 90 beta
+服务端冒烟测试也成功加载并启用了插件。
+
+### 为什么一个 JAR 能覆盖 1.20.1 – 26.4.1
 
 这是本插件兼容性设计的核心，三条规则共同保证：
 
@@ -209,7 +213,7 @@ Folia 的区域化多线程对插件有额外要求，而本插件目前不满�
 | 类别 | 技术 | 版本 |
 |------|------|------|
 | 语言 | Java | 17+（编译目标 17） |
-| 服务器 API | PaperMC API | 1.20.1-R0.1-SNAPSHOT（可运行于 1.20.1 – 26.3） |
+| 服务器 API | PaperMC API | 1.20.1-R0.1-SNAPSHOT（可运行于 1.20.1 – 26.4.1） |
 | 经济对接 | VaultAPI | 1.7（`provided`，不打包进 JAR） |
 | 构建工具 | Maven | 3.9.x |
 | 数据库（默认） | SQLite | 3.x |
@@ -344,7 +348,7 @@ EasyEconomy/
 
 - **Java**: 17 或更高（编译目标为 17；在 Java 21 / 25 服务端同样可运行）
 - **Maven**: 3.9.x 或更高（仅构建时需要）
-- **服务端**: Paper / Purpur 1.20.1 – 26.3
+- **服务端**: Paper / Purpur 1.20.1 – 26.4.1
 - **可选**: Vault + 一个经济插件（装上后默认的 `AUTO` 模式就会走 Vault，而不是内置货币）
 
 ### 构建
@@ -356,10 +360,13 @@ cd EasyEconomy
 mvn clean package
 
 # 产物：
-# target/easyeconomy-1.0.0-SNAPSHOT.jar
+# target/EasyEconomy-1.20.1_26.4.1-1.jar
 ```
 
 VaultAPI 来自 JitPack，首次构建会联网拉取（已在 `pom.xml` 配置 `https://jitpack.io` 仓库）。
+
+发布产物遵循 `<项目名>-<最低支持Paper版本>_<最高支持Paper版本>-<构建次数>.jar`，
+例如 `EasyEconomy-1.20.1_26.4.1-1.jar`；每次发布递增构建次数。
 
 ### 一键构建并部署（本地开发）
 
@@ -374,7 +381,7 @@ VaultAPI 来自 JitPack，首次构建会联网拉取（已在 `pom.xml` 配置 
 
 ### 部署
 
-1. 复制 `target/easyeconomy-1.0.0-SNAPSHOT.jar` 到服务端 `plugins/` 目录
+1. 复制 `target/EasyEconomy-1.20.1_26.4.1-1.jar` 到服务端 `plugins/` 目录
 2. 重启服务器（推荐）或 `/reload`
 3. 插件会在 `plugins/EasyEconomy/` 生成默认配置与语言文件
 
